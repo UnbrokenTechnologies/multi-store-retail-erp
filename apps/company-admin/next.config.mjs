@@ -4,6 +4,7 @@ const nextConfig = {
   transpilePackages: [
     '@retail-erp/ui',
     '@retail-erp/config',
+    '@retail-erp/payroll-engine',
     '@retail-erp/rbac',
     '@retail-erp/types',
     '@retail-erp/utils',

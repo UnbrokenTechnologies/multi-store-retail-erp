@@ -21,6 +21,10 @@ import {
 } from '../../packages/payment-engine/src/index';
 import { evaluatePromotions } from '../../packages/promotion-engine/src/index';
 import {
+  buildPrintablePayslipHtml,
+  calculateMonthlySalary,
+} from '../../packages/payroll-engine/src/index';
+import {
   assertPoTransition,
   evaluateGoodsReceiptProgress,
 } from '../../packages/purchase-engine/src/index';
@@ -237,5 +241,51 @@ describe('Core Domain Engines', () => {
     const sig = createHmac('sha256', 'whsec_test').update(payload).digest('hex');
     expect(verifyHmacSha256Signature(payload, sig, 'whsec_test')).toBe(true);
     expect(verifyHmacSha256Signature(payload, 'deadbeef', 'whsec_test')).toBe(false);
+  });
+
+  it('calculates monthly salary from attendance, paid/unpaid leave, overtime, and advance recovery', () => {
+    const calc = calculateMonthlySalary({
+      year: 2026,
+      month: 11, // 30 days
+      structure: {
+        employeeId: 'emp-1',
+        basicMinor: 1800000,
+        hraMinor: 600000,
+        specialAllowanceMinor: 600000, // Gross = 30,000.00 INR
+        pfDeductionMinor: 180000,
+        professionalTaxMinor: 20000,
+        overtimeHourlyRateMinor: 20000,
+        workingDaysBasis: 'calendar_days',
+      },
+      attendance: [
+        { date: '2026-11-01', status: 'present', overtimeMinutes: 90 }, // +300 INR OT
+        { date: '2026-11-02', status: 'paid_leave' }, // paid
+        { date: '2026-11-03', status: 'absent' }, // -1 day LOP
+        { date: '2026-11-04', status: 'half_day' }, // -0.5 day LOP
+        { date: '2026-11-05', status: 'unpaid_leave' }, // -1 day LOP
+      ],
+      approvedAdvances: [
+        { advanceId: 'adv-1', outstandingMinor: 500000, monthlyInstallmentMinor: 250000 },
+      ],
+    });
+
+    // 30 - 2.5 LOP = 27.5 payable days -> 3000000 * (27.5/30) = 2750000 + 30000 OT = 2780000
+    expect(calc.payableDays).toBe(27.5);
+    expect(calc.overtimePayMinor).toBe(30000);
+    expect(calc.earnedGrossMinor).toBe(2780000);
+    expect(calc.advanceRecoveryMinor).toBe(250000);
+    expect(calc.totalDeductionsMinor).toBe(180000 + 20000 + 250000);
+    expect(calc.netPayMinor).toBe(2780000 - 450000);
+
+    const html = buildPrintablePayslipHtml({
+      companyName: 'UBT Retail',
+      employeeCode: 'EMP-01',
+      employeeName: 'Demo Staff',
+      payslipNo: 'PAY-202611-001',
+      periodLabel: '2026-11',
+      calc,
+    });
+    expect(html).toContain('PAY-202611-001');
+    expect(html).toContain('Net Payable Salary');
   });
 });

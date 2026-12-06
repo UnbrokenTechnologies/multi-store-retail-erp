@@ -129,9 +129,27 @@ export class EmployeesController {
           targetEmployeeId: employee.id,
           employeeCode: body.employeeCode,
           designation: body.designation ?? null,
+          phone: body.phone ?? null,
         },
       }),
     ]);
+
+    if (body.salaryStructure) {
+      const existing = await db
+        .from('settings')
+        .select('value')
+        .eq('tenant_id', tid)
+        .eq('key', 'hr.salary_structures')
+        .maybeSingle();
+      const map = { ...((existing.data?.value ?? {}) as Record<string, unknown>) };
+      map[employee.id as string] = {
+        employeeId: employee.id,
+        ...body.salaryStructure,
+      };
+      await db
+        .from('settings')
+        .upsert({ tenant_id: tid, key: 'hr.salary_structures', value: map }, { onConflict: 'tenant_id,key' });
+    }
 
     return employee;
   }

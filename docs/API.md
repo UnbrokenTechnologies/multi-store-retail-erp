@@ -18,6 +18,7 @@ All endpoints (except `/health`, `/auth/login`, `/auth/refresh`, `/auth/password
 | `WarehousesModule` | `/warehouses` | `GET /warehouses`, `POST /warehouses` |
 | `RegistersModule` | `/registers` | `GET /registers`, `POST /registers`, `PATCH /registers/:id` |
 | `EmployeesModule` | `/employees` | `GET /employees`, `POST /employees/invite`, `PATCH /employees/:id/status`, `POST /employees/:id/revoke-sessions`, `GET /employees/:id/logs` |
+| `HrModule` | `/hr` | `GET/POST /hr/salary-structures`, `GET/POST /hr/attendance`, `GET/POST /hr/leaves`, `PATCH /hr/leaves/:id/decision`, `GET/POST /hr/advances`, `PATCH /hr/advances/:id/decision`, `POST /hr/payroll/calculate|run`, `PATCH /hr/payroll/:id/approve`, `GET /hr/payroll` |
 | `RolesModule` | `/roles` | `GET /roles`, `POST /roles`, `PATCH /roles/:id/permissions` |
 | `PermissionsModule` | `/permissions` | `GET /permissions/catalog`, `GET /permissions` |
 | `CategoriesModule` | `/categories` | `GET /categories`, `POST /categories` |

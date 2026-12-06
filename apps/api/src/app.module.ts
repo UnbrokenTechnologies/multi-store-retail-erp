@@ -16,6 +16,7 @@ import { DiscountsModule } from './modules/discounts/discounts.module';
 import { EmployeesModule } from './modules/employees/employees.module';
 import { ExchangesModule } from './modules/exchanges/exchanges.module';
 import { HealthModule } from './modules/health/health.module';
+import { HrModule } from './modules/hr/hr.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -52,6 +53,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ]),
     CommonModule,
     HealthModule,
+    HrModule,
     AuthModule,
     CompaniesModule,
     StoresModule,

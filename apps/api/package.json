@@ -24,6 +24,7 @@
     "@retail-erp/hardware": "*",
     "@retail-erp/inventory-engine": "*",
     "@retail-erp/payment-engine": "*",
+    "@retail-erp/payroll-engine": "*",
     "@retail-erp/promotion-engine": "*",
     "@retail-erp/purchase-engine": "*",
     "@retail-erp/rbac": "*",

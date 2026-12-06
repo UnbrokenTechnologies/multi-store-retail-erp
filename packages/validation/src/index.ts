@@ -11,6 +11,64 @@ export const LoginSchema = z.object({
   password: z.string().min(6),
 });
 
+export const SalaryStructureSchema = z.object({
+  employeeId: UuidSchema,
+  basicMinor: NonNegativeMinorSchema,
+  hraMinor: NonNegativeMinorSchema.default(0),
+  daMinor: NonNegativeMinorSchema.default(0),
+  specialAllowanceMinor: NonNegativeMinorSchema.default(0),
+  conveyanceMinor: NonNegativeMinorSchema.default(0),
+  pfDeductionMinor: NonNegativeMinorSchema.default(0),
+  esiDeductionMinor: NonNegativeMinorSchema.default(0),
+  professionalTaxMinor: NonNegativeMinorSchema.default(0),
+  tdsDeductionMinor: NonNegativeMinorSchema.default(0),
+  overtimeHourlyRateMinor: NonNegativeMinorSchema.default(0),
+  workingDaysBasis: z.enum(['calendar_days', 'fixed_26', 'fixed_30']).default('calendar_days'),
+  annualLeaveQuota: z.number().int().min(0).default(12),
+  sickLeaveQuota: z.number().int().min(0).default(6),
+  casualLeaveQuota: z.number().int().min(0).default(6),
+});
+
+export const AttendanceMarkSchema = z.object({
+  employeeId: UuidSchema,
+  locationId: UuidSchema.optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD'),
+  status: z.enum([
+    'present',
+    'half_day',
+    'absent',
+    'paid_leave',
+    'unpaid_leave',
+    'holiday',
+    'weekly_off',
+  ]),
+  checkInTime: z.string().max(16).optional(),
+  checkOutTime: z.string().max(16).optional(),
+  overtimeMinutes: z.number().int().min(0).default(0),
+  remarks: z.string().max(200).optional(),
+});
+
+export const LeaveRequestSchema = z.object({
+  employeeId: UuidSchema.optional(),
+  leaveType: z.enum(['annual', 'sick', 'casual', 'unpaid']),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reason: z.string().min(2).max(240),
+});
+
+export const AdvanceRequestSchema = z.object({
+  employeeId: UuidSchema.optional(),
+  amountMinor: PositiveMinorSchema,
+  monthlyInstallmentMinor: NonNegativeMinorSchema.default(0),
+  reason: z.string().min(2).max(240),
+});
+
+export const PayrollRunSchema = z.object({
+  year: z.number().int().min(2020).max(2100),
+  month: z.number().int().min(1).max(12),
+  employeeIds: z.array(UuidSchema).optional(),
+});
+
 export const InviteEmployeeSchema = z.object({
   email: z.string().email(),
   name: z.string().min(2).max(120),
@@ -21,6 +79,7 @@ export const InviteEmployeeSchema = z.object({
   roleIds: z.array(UuidSchema).min(1),
   locationIds: z.array(UuidSchema).min(1),
   registerIds: z.array(UuidSchema).optional(),
+  salaryStructure: SalaryStructureSchema.omit({ employeeId: true }).optional(),
 });
 
 export const CreateRoleSchema = z.object({
