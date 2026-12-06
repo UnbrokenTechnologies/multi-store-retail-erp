@@ -162,6 +162,7 @@ export function BillingPanel() {
     const idempotencyKey = generateIdempotencyKey('pos-inv');
     const payload = {
       locationId,
+      registerId: selection.registerId ?? undefined,
       customerId: customerId ?? undefined,
       invoiceType,
       placeOfSupply,

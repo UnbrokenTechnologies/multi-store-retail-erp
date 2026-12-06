@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Module, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Module, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedContext } from '@retail-erp/types';
 import { z } from 'zod';
@@ -21,9 +21,9 @@ export class SettingsController {
 
   @Get()
   @RequirePermissions('company.profile:view')
-  @ApiOperation({ summary: 'List tenant settings' })
-  async list(@CurrentUser() user: AuthenticatedContext, @Query('tenantId') tenantId?: string) {
-    const tid = resolveTenantId(user, tenantId);
+  @ApiOperation({ summary: 'List company business settings' })
+  async list(@CurrentUser() user: AuthenticatedContext) {
+    const tid = resolveTenantId(user);
     return unwrapSupabase(
       await this.supabaseService.admin.from('settings').select('*').eq('tenant_id', tid),
       'List settings',
@@ -32,7 +32,7 @@ export class SettingsController {
 
   @Post()
   @RequirePermissions('company.profile:manage_settings')
-  @ApiOperation({ summary: 'Upsert tenant setting' })
+  @ApiOperation({ summary: 'Upsert company setting' })
   async upsert(
     @CurrentUser() user: AuthenticatedContext,
     @Body(new ZodValidationPipe(SettingUpsertSchema)) body: z.infer<typeof SettingUpsertSchema>,

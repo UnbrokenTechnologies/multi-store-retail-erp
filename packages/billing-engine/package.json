@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@retail-erp/promotion-engine": "*",
+    "@retail-erp/tax-engine": "*",
     "@retail-erp/types": "*",
     "@retail-erp/utils": "*"
   },

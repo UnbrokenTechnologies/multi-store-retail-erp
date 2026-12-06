@@ -44,13 +44,13 @@ export function PurchasesView() {
   const qc = useQueryClient();
   const catalogQuery = useCatalog();
   const suppliersQuery = useQuery({
-    queryKey: ['po-suppliers', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['po-suppliers', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<SupplierOption[]>('/suppliers'),
   });
   const ordersQuery = useQuery({
-    queryKey: ['purchase-orders', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['purchase-orders', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<PurchaseOrderRow[]>('/purchases/orders'),
   });
 

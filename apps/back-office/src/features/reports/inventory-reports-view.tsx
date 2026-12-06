@@ -61,13 +61,13 @@ export function InventoryReportsView() {
   const qParam = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
 
   const stockQuery = useQuery({
-    queryKey: ['report-stock', selection.locationId, user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['report-stock', selection.locationId, user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<StockReportRow[]>(`/reports/stock${qParam}`),
   });
   const movesQuery = useQuery({
-    queryKey: ['report-movements', selection.locationId, user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['report-movements', selection.locationId, user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<MovementRow[]>(`/inventory/movements${qParam}`),
   });
 

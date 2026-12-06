@@ -2,47 +2,56 @@ import { describe, expect, it } from 'vitest';
 import {
   assertLocationAccess,
   assertPermission,
-  assertTenantScope,
+  assertRegisterAccess,
+  assertSingleCompanyScope,
   AuthorizationError,
   DEFAULT_ROLE_PERMISSIONS,
+  resolveAllowedApps,
   validateRoleAssignmentScope,
 } from '../../packages/rbac/src/index';
 import type { AuthenticatedContext } from '../../packages/types/src/index';
 
 const cashierCtx: AuthenticatedContext = {
   userId: 'u1',
-  email: 'cashier@demo.local',
-  isPlatformAdmin: false,
+  email: 'cashier@company.local',
   employeeId: 'e1',
-  employeeName: 'Demo Cashier',
+  employeeName: 'Store A Cashier',
   employeeCode: 'CSH01',
-  tenantId: 'tenant-a',
-  tenantName: 'Demo A',
+  companyId: '0aaae443-d9a8-4fe2-8887-96b88e633790',
+  companyName: 'UBT',
   roles: ['Cashier'],
   permissions: DEFAULT_ROLE_PERMISSIONS.Cashier,
-  companyIds: ['c1'],
-  locationIds: ['store-1'],
-  storeIds: ['s1'],
+  locationIds: ['store-a'],
+  storeIds: ['s-a'],
   warehouseIds: [],
+  registerIds: ['reg-a1'],
   allowedApps: ['retail-pos'],
 };
 
-describe('RBAC & Tenant Isolation Guards', () => {
-  it('blocks cross-tenant access', () => {
-    expect(assertTenantScope(cashierCtx, 'tenant-a')).toBe('tenant-a');
-    expect(() => assertTenantScope(cashierCtx, 'tenant-b')).toThrow(AuthorizationError);
-  });
-
-  it('enforces location and action permissions', () => {
-    expect(() => assertLocationAccess(cashierCtx, 'store-1')).not.toThrow();
-    expect(() => assertLocationAccess(cashierCtx, 'warehouse-1')).toThrow(AuthorizationError);
-    expect(() => assertPermission(cashierCtx, 'pos.billing:create')).not.toThrow();
-    expect(() => assertPermission(cashierCtx, 'inventory.adjustments:approve')).toThrow(
+describe('Single-Company RBAC & Store/Counter Guards', () => {
+  it('enforces single-company scope and rejects foreign company IDs', () => {
+    expect(
+      assertSingleCompanyScope(cashierCtx, '0aaae443-d9a8-4fe2-8887-96b88e633790'),
+    ).toBe('0aaae443-d9a8-4fe2-8887-96b88e633790');
+    expect(() => assertSingleCompanyScope(cashierCtx, '11111111-1111-4111-8111-111111111111')).toThrow(
       AuthorizationError,
     );
   });
 
-  it('prevents privilege escalation in custom roles', () => {
+  it('blocks unauthorized store, billing counter, and price-override access', () => {
+    expect(() => assertLocationAccess(cashierCtx, 'store-a')).not.toThrow();
+    expect(() => assertLocationAccess(cashierCtx, 'store-b')).toThrow(AuthorizationError);
+
+    expect(() => assertRegisterAccess(cashierCtx, 'reg-a1')).not.toThrow();
+    expect(() => assertRegisterAccess(cashierCtx, 'reg-b1')).toThrow(AuthorizationError);
+
+    expect(() => assertPermission(cashierCtx, 'pos.billing:create')).not.toThrow();
+    expect(() => assertPermission(cashierCtx, 'pos.billing:override_price')).toThrow(AuthorizationError);
+    expect(() => assertPermission(cashierCtx, 'pos.billing:apply_discount')).toThrow(AuthorizationError);
+    expect(() => assertPermission(cashierCtx, 'inventory.adjustments:approve')).toThrow(AuthorizationError);
+  });
+
+  it('prevents privilege escalation and legacy SaaS permissions in custom roles', () => {
     expect(() =>
       validateRoleAssignmentScope(
         DEFAULT_ROLE_PERMISSIONS['Company Administrator'],
@@ -50,5 +59,21 @@ describe('RBAC & Tenant Isolation Guards', () => {
         false,
       ),
     ).toThrow(AuthorizationError);
+
+    expect(() =>
+      validateRoleAssignmentScope(
+        DEFAULT_ROLE_PERMISSIONS['Store Manager'],
+        ['company.profile:manage_settings'],
+        false,
+      ),
+    ).toThrow(AuthorizationError);
+  });
+
+  it('never exposes super-admin in allowed apps', () => {
+    const apps = resolveAllowedApps({
+      roles: ['Company Owner'],
+      permissions: DEFAULT_ROLE_PERMISSIONS['Company Owner'],
+    });
+    expect(apps).toEqual(['retail-pos', 'back-office', 'stock-audit', 'company-admin']);
   });
 });

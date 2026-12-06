@@ -16,6 +16,7 @@ function openOfflineSqlite(dbPath = resolve(process.cwd(), 'data', 'pos-offline.
       tax_rate_percent REAL NOT NULL DEFAULT 0,
       tax_inclusive INTEGER NOT NULL DEFAULT 1,
       available_qty REAL NOT NULL DEFAULT 0,
+      allocated_offline_qty REAL NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS offline_outbox (
@@ -32,7 +33,7 @@ function openOfflineSqlite(dbPath = resolve(process.cwd(), 'data', 'pos-offline.
       id INTEGER PRIMARY KEY CHECK (id = 1),
       device_id TEXT NOT NULL,
       employee_id TEXT NOT NULL,
-      tenant_id TEXT NOT NULL,
+      company_id TEXT NOT NULL,
       location_id TEXT NOT NULL,
       expires_at INTEGER NOT NULL
     );

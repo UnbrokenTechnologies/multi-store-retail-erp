@@ -8,17 +8,18 @@ export const EnvSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
   SUPABASE_JWT_SECRET: z.string().min(1).optional(),
   DATABASE_URL: z.string().min(1).optional(),
+  APP_COMPANY_ID: z.string().uuid().optional(),
+  APP_INTERNAL_TENANT_ID: z.string().uuid().optional(),
   POS_PORT: z.coerce.number().int().positive().default(3000),
   BACK_OFFICE_PORT: z.coerce.number().int().positive().default(3001),
   STOCK_AUDIT_PORT: z.coerce.number().int().positive().default(3002),
   COMPANY_ADMIN_PORT: z.coerce.number().int().positive().default(3003),
-  SUPER_ADMIN_PORT: z.coerce.number().int().positive().default(3004),
   API_PORT: z.coerce.number().int().positive().default(4000),
   API_HOST: z.string().default('127.0.0.1'),
   CORS_ORIGINS: z
     .string()
     .default(
-      'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004',
+      'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003',
     ),
   RATE_LIMIT_TTL_MS: z.coerce.number().int().positive().default(60000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
@@ -70,17 +71,9 @@ export const ERP_APPS: AppDescriptor[] = [
     code: 'company-admin',
     name: 'Company Admin',
     shortName: 'Company',
-    description: 'Stores, warehouses, registers, employees, RBAC matrix & tax rules',
+    description: 'Company profile, stores, counters, employees, RBAC matrix & devices',
     defaultPort: 3003,
     urlEnvKey: 'NEXT_PUBLIC_COMPANY_ADMIN_URL',
-  },
-  {
-    code: 'super-admin',
-    name: 'SaaS Super Admin',
-    shortName: 'Super Admin',
-    description: 'Platform tenants, plans, subscriptions, health & SaaS revenue',
-    defaultPort: 3004,
-    urlEnvKey: 'NEXT_PUBLIC_SUPER_ADMIN_URL',
   },
 ];
 

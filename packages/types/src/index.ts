@@ -2,8 +2,7 @@ export type AppCode =
   | 'retail-pos'
   | 'back-office'
   | 'stock-audit'
-  | 'company-admin'
-  | 'super-admin';
+  | 'company-admin';
 
 export type LocationKind = 'store' | 'warehouse' | 'transit';
 
@@ -12,8 +11,9 @@ export type BusinessVertical =
   | 'grocery'
   | 'fashion'
   | 'electronics'
+  | 'footwear'
   | 'pharmacy'
-  | 'restaurant'
+  | 'department'
   | 'wholesale'
   | 'general_retail';
 
@@ -24,26 +24,43 @@ export type PermissionAction =
   | 'delete'
   | 'approve'
   | 'reject'
+  | 'import'
   | 'export'
   | 'print'
   | 'cancel'
   | 'refund'
   | 'apply_discount'
   | 'override_price'
+  | 'transfer_stock'
+  | 'receive_stock'
+  | 'adjust_stock'
   | 'manage_settings';
 
 export type DefaultRoleName =
-  | 'SaaS Super Admin'
+  | 'Company Owner'
   | 'Company Administrator'
+  | 'Regional Manager'
   | 'Store Manager'
-  | 'Cashier'
-  | 'Accountant'
   | 'Inventory Manager'
-  | 'Warehouse Manager'
   | 'Purchase Manager'
+  | 'Accountant'
+  | 'Cashier'
   | 'Stock Auditor'
   | 'Sales Executive'
-  | 'Report Viewer';
+  | 'Report Viewer'
+  | 'Warehouse Manager';
+
+export type StockTransferStatus =
+  | 'draft'
+  | 'pending_approval'
+  | 'approved'
+  | 'reserved'
+  | 'dispatched'
+  | 'in_transit'
+  | 'partially_received'
+  | 'received'
+  | 'rejected'
+  | 'cancelled';
 
 export type PaymentMethod =
   | 'cash'
@@ -86,18 +103,17 @@ export type PrintPaperFormat = '58mm' | '80mm' | 'A4';
 export interface AuthenticatedContext {
   userId: string;
   email: string;
-  isPlatformAdmin: boolean;
-  employeeId: string | null;
+  employeeId: string;
   employeeName: string;
-  employeeCode: string | null;
-  tenantId: string | null;
-  tenantName: string | null;
+  employeeCode: string;
+  companyId: string;
+  companyName: string;
   roles: string[];
   permissions: string[];
-  companyIds: string[];
   locationIds: string[];
   storeIds: string[];
   warehouseIds: string[];
+  registerIds: string[];
   allowedApps: AppCode[];
 }
 

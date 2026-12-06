@@ -10,7 +10,6 @@ const PORTS = {
   backOffice: process.env.E2E_BACK_OFFICE_PORT || '3101',
   stockAudit: process.env.E2E_STOCK_AUDIT_PORT || '3102',
   companyAdmin: process.env.E2E_COMPANY_ADMIN_PORT || '3103',
-  superAdmin: process.env.E2E_SUPER_ADMIN_PORT || '3104',
 };
 
 function startProcess(name, command, args, cwd, extraEnv = {}) {
@@ -67,7 +66,6 @@ function cleanup() {
 
 async function main() {
   try {
-    // Build Next.js apps into isolated .next-e2e with low concurrency so memory stays bounded
     const buildCode = await runSyncLike(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',
       ['turbo', 'run', 'build', '--concurrency=2'],
@@ -108,13 +106,6 @@ async function main() {
       'apps/company-admin',
       { COMPANY_ADMIN_PORT: PORTS.companyAdmin, NEXT_DIST_DIR: '.next-e2e' },
     );
-    startProcess(
-      'super-admin',
-      process.execPath,
-      ['../../scripts/next-dev.mjs', 'start', 'SUPER_ADMIN_PORT', PORTS.superAdmin],
-      'apps/super-admin',
-      { SUPER_ADMIN_PORT: PORTS.superAdmin, NEXT_DIST_DIR: '.next-e2e' },
-    );
 
     await Promise.all([
       waitForUrl(`http://127.0.0.1:${PORTS.api}/api/v1/health`),
@@ -122,10 +113,9 @@ async function main() {
       waitForUrl(`http://127.0.0.1:${PORTS.backOffice}`),
       waitForUrl(`http://127.0.0.1:${PORTS.stockAudit}`),
       waitForUrl(`http://127.0.0.1:${PORTS.companyAdmin}`),
-      waitForUrl(`http://127.0.0.1:${PORTS.superAdmin}`),
     ]);
 
-    console.log('All 6 E2E servers ready. Running Playwright E2E suite...');
+    console.log('All 5 E2E servers ready. Running Playwright E2E suite...');
     const code = await runSyncLike(
       process.platform === 'win32' ? 'npx.cmd' : 'npx',
       ['playwright', 'test', '--config', 'tests/e2e/playwright.config.ts'],
@@ -135,7 +125,6 @@ async function main() {
         E2E_BACK_OFFICE_PORT: PORTS.backOffice,
         E2E_STOCK_AUDIT_PORT: PORTS.stockAudit,
         E2E_COMPANY_ADMIN_PORT: PORTS.companyAdmin,
-        E2E_SUPER_ADMIN_PORT: PORTS.superAdmin,
       },
     );
     cleanup();

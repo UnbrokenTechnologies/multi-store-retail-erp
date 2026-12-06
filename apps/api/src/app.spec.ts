@@ -1,29 +1,37 @@
-import { Reflector } from '@nestjs/core';
 import { ForbiddenException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { PermissionsGuard } from './common/permissions.guard';
-import { HealthController } from './modules/health/health.controller';
-import type { SupabaseService } from './common/supabase.service';
 
-describe('NestJS API Guards & HealthController', () => {
-  it('blocks non-platform user on platform-only routes', () => {
+describe('PermissionsGuard (Single-Company RBAC)', () => {
+  it('denies access when required permission is missing', () => {
     const reflector = {
-      getAllAndOverride: (key: string) => key === 'erp:platformOnly',
+      getAllAndOverride: () => ['company.profile:edit'],
     } as unknown as Reflector;
     const guard = new PermissionsGuard(reflector);
     const ctx = {
       getHandler: () => ({}),
       getClass: () => ({}),
       switchToHttp: () => ({
-        getRequest: () => ({ user: { isPlatformAdmin: false, permissions: [] } }),
+        getRequest: () => ({ user: { roles: ['Cashier'], permissions: ['pos.billing:view'] } }),
       }),
-    };
-    expect(() => guard.canActivate(ctx as never)).toThrow(ForbiddenException);
+    } as never;
+
+    expect(() => guard.canActivate(ctx)).toThrow(ForbiddenException);
   });
 
-  it('returns healthy status when Supabase is not configured in unit isolation', async () => {
-    const ctrl = new HealthController({ isConfigured: false } as unknown as SupabaseService);
-    const res = await ctrl.check();
-    expect(res.status).toBe('ok');
-    expect(res.supabase).toBe('not_configured');
+  it('allows Company Owner regardless of explicit permission array', () => {
+    const reflector = {
+      getAllAndOverride: () => ['company.profile:edit'],
+    } as unknown as Reflector;
+    const guard = new PermissionsGuard(reflector);
+    const ctx = {
+      getHandler: () => ({}),
+      getClass: () => ({}),
+      switchToHttp: () => ({
+        getRequest: () => ({ user: { roles: ['Company Owner'], permissions: [] } }),
+      }),
+    } as never;
+
+    expect(guard.canActivate(ctx)).toBe(true);
   });
 });

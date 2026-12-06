@@ -15,10 +15,12 @@ export const InviteEmployeeSchema = z.object({
   email: z.string().email(),
   name: z.string().min(2).max(120),
   employeeCode: z.string().min(2).max(40),
+  designation: z.string().max(80).optional(),
+  phone: z.string().max(24).optional(),
   password: z.string().min(12).optional(),
   roleIds: z.array(UuidSchema).min(1),
   locationIds: z.array(UuidSchema).min(1),
-  companyIds: z.array(UuidSchema).optional(),
+  registerIds: z.array(UuidSchema).optional(),
 });
 
 export const CreateRoleSchema = z.object({
@@ -27,30 +29,68 @@ export const CreateRoleSchema = z.object({
   permissionCodes: z.array(z.string().min(2)).min(1),
 });
 
-export const CreateCompanySchema = z.object({
-  name: z.string().min(2).max(150),
+export const UpdateCompanyProfileSchema = z.object({
+  name: z.string().min(2).max(150).optional(),
   gstin: z
     .string()
     .refine((v) => !v || isValidGstin(v), 'Invalid GSTIN format')
+    .nullable()
     .optional(),
   pan: z
     .string()
     .refine((v) => !v || isValidPan(v), 'Invalid PAN format')
+    .nullable()
     .optional(),
+  logoUrl: z.string().url().nullable().optional(),
+  address: z.string().max(400).nullable().optional(),
+  phone: z.string().max(30).nullable().optional(),
+  email: z.string().email().nullable().optional(),
   stateCode: z.string().length(2).optional(),
-  address: z.string().max(300).optional(),
+  currency: z.string().length(3).optional(),
+  financialYearStartMonth: z.number().int().min(1).max(12).optional(),
+  invoicePrefix: z.string().min(1).max(16).optional(),
   businessVertical: z
     .enum([
       'supermarket',
       'grocery',
       'fashion',
       'electronics',
+      'footwear',
       'pharmacy',
-      'restaurant',
+      'department',
       'wholesale',
       'general_retail',
     ])
-    .default('general_retail'),
+    .optional(),
+  branding: z.record(z.unknown()).optional(),
+  taxSettings: z.record(z.unknown()).optional(),
+  invoiceSettings: z.record(z.unknown()).optional(),
+  businessSettings: z.record(z.unknown()).optional(),
+});
+
+export const CreateStoreSchema = z.object({
+  name: z.string().min(2).max(120),
+  code: z.string().min(2).max(24),
+  branchId: UuidSchema.optional(),
+  address: z.string().max(400).optional(),
+  phone: z.string().max(30).optional(),
+  stateCode: z.string().length(2).default('27'),
+  gstin: z
+    .string()
+    .refine((v) => !v || isValidGstin(v), 'Invalid GSTIN format')
+    .optional(),
+  managerEmployeeId: UuidSchema.optional(),
+  invoicePrefix: z.string().max(16).optional(),
+  openingHours: z.string().max(80).optional(),
+  hasStockroom: z.boolean().default(false),
+});
+
+export const CreateRegisterSchema = z.object({
+  locationId: UuidSchema,
+  code: z.string().min(2).max(32),
+  name: z.string().max(80).optional(),
+  assignedEmployeeId: UuidSchema.optional(),
+  printerConfig: z.record(z.unknown()).optional(),
 });
 
 export const CreateProductSchema = z.object({
@@ -71,6 +111,16 @@ export const CreateProductSchema = z.object({
   trackBatches: z.boolean().default(false),
   trackSerials: z.boolean().default(false),
   barcodes: z.array(z.string().min(1).max(64)).optional(),
+});
+
+export const StoreProductOverrideSchema = z.object({
+  locationId: UuidSchema,
+  variantId: UuidSchema,
+  available: z.boolean().default(true),
+  sellingPriceMinor: NonNegativeMinorSchema.nullable().optional(),
+  mrpMinor: NonNegativeMinorSchema.nullable().optional(),
+  minStock: z.number().min(0).nullable().optional(),
+  reorderLevel: z.number().min(0).nullable().optional(),
 });
 
 export const StockMovementRequestSchema = z.object({
@@ -115,6 +165,7 @@ export const PaymentSplitLineSchema = z.object({
 export const CreatePosInvoiceSchema = z.object({
   locationId: UuidSchema,
   registerId: UuidSchema.optional(),
+  salespersonEmployeeId: UuidSchema.optional(),
   customerId: UuidSchema.optional(),
   invoiceType: z.enum(['B2B', 'B2C']).default('B2C'),
   placeOfSupply: z.string().length(2).optional(),

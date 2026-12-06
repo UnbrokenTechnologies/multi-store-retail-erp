@@ -63,16 +63,16 @@ export function PosReportsView() {
   const qParam = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
 
   const reportQuery = useQuery({
-    queryKey: ['pos-sales-report', selection.locationId, user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['pos-sales-report', selection.locationId, user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<SalesReportRow[]>(`/reports/sales${qParam}`),
   });
 
-  if (!user?.tenantId) {
+  if (!user?.companyId) {
     return (
       <Card>
         <CardContent className="p-6 text-sm text-slate-600 dark:text-slate-300">
-          Select an active tenant in the top bar to view POS sales analytics.
+          Sign in with an authorized store employee account to view POS sales analytics.
         </CardContent>
       </Card>
     );

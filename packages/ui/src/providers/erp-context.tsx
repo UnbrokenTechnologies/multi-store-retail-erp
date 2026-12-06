@@ -12,9 +12,8 @@ export interface ToastMessage {
 }
 
 export interface WorkspaceSelection {
-  tenantId: string | null;
-  companyId: string | null;
   locationId: string | null;
+  registerId: string | null;
 }
 
 interface ErpContextValue {
@@ -49,9 +48,8 @@ export function ErpProvider({
   const [darkMode, setDarkMode] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [selection, setSelectionState] = useState<WorkspaceSelection>({
-    tenantId: null,
-    companyId: null,
     locationId: null,
+    registerId: null,
   });
 
   const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
@@ -67,13 +65,6 @@ export function ErpProvider({
   }, []);
 
   const setSelection = useCallback((next: Partial<WorkspaceSelection>) => {
-    if (typeof window !== 'undefined' && next.tenantId !== undefined) {
-      if (next.tenantId) {
-        window.sessionStorage.setItem('erp_selected_tenant_id', next.tenantId);
-      } else {
-        window.sessionStorage.removeItem('erp_selected_tenant_id');
-      }
-    }
     setSelectionState((prev) => ({ ...prev, ...next }));
   }, []);
 
@@ -101,9 +92,8 @@ export function ErpProvider({
       setUser(profile);
       setError(null);
       setSelectionState((prev) => ({
-        tenantId: prev.tenantId ?? profile.tenantId,
-        companyId: prev.companyId ?? profile.companyIds[0] ?? null,
         locationId: prev.locationId ?? profile.locationIds[0] ?? null,
+        registerId: prev.registerId ?? profile.registerIds[0] ?? null,
       }));
     } catch (err) {
       setUser(null);
@@ -149,7 +139,7 @@ export function ErpProvider({
         window.sessionStorage.removeItem('erp_refresh_token');
       }
       setUser(null);
-      setSelectionState({ tenantId: null, companyId: null, locationId: null });
+      setSelectionState({ locationId: null, registerId: null });
     }
   }, []);
 

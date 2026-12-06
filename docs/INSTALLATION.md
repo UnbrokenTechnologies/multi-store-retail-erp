@@ -6,11 +6,12 @@
 - **Windows 10/11** (for `apps/pos-desktop` Electron NSIS packaging)
 
 ## 1. Environment Configuration
-1. Copy `.env.example` to `.env` at the repository root (`D:\retail-erp\.env`).
+1. Copy `.env.example` to `.env` at the repository root (`D:\multi-store-retail-erp\.env`).
 2. Populate:
    - `SUPABASE_URL`
    - `SUPABASE_PUBLISHABLE_KEY`
    - `SUPABASE_SECRET_KEY`
+   - `APP_COMPANY_ID` and `APP_INTERNAL_TENANT_ID`
    - Optional for direct Drizzle `pg` pool: `DATABASE_URL` and `SUPABASE_JWT_SECRET`
    - Next.js client vars (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_API_URL`)
 3. Validate environment keys without exposing secrets:
@@ -39,7 +40,6 @@ npm test
   - `npm run dev:back-office` (Port 3001)
   - `npm run dev:stock-audit` (Port 3002)
   - `npm run dev:company-admin` (Port 3003)
-  - `npm run dev:super-admin` (Port 3004)
   - `npm run dev:desktop` (Electron Desktop POS)
 
 ## 5. Build Windows POS Installer

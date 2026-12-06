@@ -1,5 +1,5 @@
 /**
- * Exact integer minor-unit (paise) currency and validation helpers.
+ * Exact integer minor-unit (paise) currency, GSTIN/PAN, financial year, and idempotency helpers.
  * All financial math uses safe integer paise to prevent floating-point drift.
  */
 
@@ -28,16 +28,19 @@ export function formatInrFromMinor(amountMinor: number): string {
   }).format(safe / 100);
 }
 
-/**
- * Computes integer minor-unit percentage with half-up rounding.
- */
-export function percentOfMinor(amountMinor: number, basisPointsOrPercent: number, isBasisPoints = false): number {
+export function percentOfMinor(
+  amountMinor: number,
+  basisPointsOrPercent: number,
+  isBasisPoints = false,
+): number {
   assertSafeIntegerMinor(amountMinor, 'amountMinor');
   if (!Number.isFinite(basisPointsOrPercent) || basisPointsOrPercent < 0) {
     throw new Error('Invalid percentage');
   }
   const scale = isBasisPoints ? 10000 : 100;
-  const scaledRate = isBasisPoints ? Math.round(basisPointsOrPercent) : Math.round(basisPointsOrPercent * 100);
+  const scaledRate = isBasisPoints
+    ? Math.round(basisPointsOrPercent)
+    : Math.round(basisPointsOrPercent * 100);
   const divisor = isBasisPoints ? scale : 10000;
   return Math.round((amountMinor * scaledRate) / divisor);
 }
@@ -47,7 +50,6 @@ export function multiplyQuantityMinor(quantity: number, unitMinor: number): numb
   if (!Number.isFinite(quantity) || quantity < 0) {
     throw new Error('Invalid quantity');
   }
-  // Represent quantity with 3 decimal places (milli-units) to avoid float error
   const milliQty = Math.round(quantity * 1000);
   return Math.round((milliQty * unitMinor) / 1000);
 }
@@ -80,6 +82,17 @@ export function extractStateCodeFromGstin(gstin?: string | null): string | null 
   const normalized = gstin.trim().toUpperCase();
   if (!isValidGstin(normalized)) return null;
   return normalized.slice(0, 2);
+}
+
+/**
+ * Returns Indian Financial Year label (April-March by default), e.g., "2026-27".
+ */
+export function getFinancialYearLabel(date = new Date(), startMonth = 4): string {
+  const month = date.getMonth() + 1;
+  const year = date.getFullYear();
+  const fyStart = month >= startMonth ? year : year - 1;
+  const fyEndShort = String((fyStart + 1) % 100).padStart(2, '0');
+  return `${fyStart}-${fyEndShort}`;
 }
 
 export function generateIdempotencyKey(prefix = 'erp'): string {

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Module, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { assertPoTransition, evaluateGoodsReceiptProgress, type PurchaseOrderStatus } from '@retail-erp/purchase-engine';
 import type { AuthenticatedContext } from '@retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
@@ -39,6 +40,21 @@ const CreateGrnSchema = z.object({
     .min(1),
 });
 
+const PurchaseReturnSchema = z.object({
+  documentNo: z.string().min(2),
+  supplierId: z.string().uuid(),
+  locationId: z.string().uuid(),
+  items: z
+    .array(
+      z.object({
+        variantId: z.string().uuid(),
+        quantity: z.number().positive(),
+        unitCostMinor: z.number().int().min(0),
+      }),
+    )
+    .min(1),
+});
+
 @ApiTags('Purchases')
 @ApiBearerAuth()
 @Controller('purchases')
@@ -50,13 +66,13 @@ export class PurchasesController {
 
   @Get('orders')
   @RequirePermissions('purchases.orders:view')
-  @ApiOperation({ summary: 'List purchase orders' })
+  @ApiOperation({ summary: 'List centralized and store-wise purchase orders with GRN receipts' })
   async listOrders(@CurrentUser() user: AuthenticatedContext) {
     const tid = resolveTenantId(user);
     return unwrapSupabase(
       await this.supabaseService.admin
         .from('purchase_orders')
-        .select('*, purchase_orders_items(*)')
+        .select('*, purchase_orders_items(*), goods_receipts(*, goods_receipts_items(*))')
         .eq('tenant_id', tid)
         .order('created_at', { ascending: false }),
       'List purchase orders',
@@ -105,8 +121,14 @@ export class PurchasesController {
   @ApiOperation({ summary: 'Approve purchase order' })
   async approveOrder(@CurrentUser() user: AuthenticatedContext, @Param('id') id: string) {
     const tid = resolveTenantId(user);
+    const db = this.supabaseService.admin;
+    const po = unwrapSupabase(
+      await db.from('purchase_orders').select('id, status').eq('tenant_id', tid).eq('id', id).single(),
+      'Lookup purchase order',
+    );
+    assertPoTransition(po.status as PurchaseOrderStatus, 'approved');
     return unwrapSupabase(
-      await this.supabaseService.admin
+      await db
         .from('purchase_orders')
         .update({ status: 'approved' })
         .eq('tenant_id', tid)
@@ -118,8 +140,8 @@ export class PurchasesController {
   }
 
   @Post('grn')
-  @RequirePermissions('purchases.receipts:create')
-  @ApiOperation({ summary: 'Post Goods Receipt Note and increment stock atomically' })
+  @RequirePermissions('purchases.receipts:create', 'purchases.receipts:receive_stock')
+  @ApiOperation({ summary: 'Post partial or full Goods Receipt Note and increment store stock atomically' })
   async createGrn(
     @CurrentUser() user: AuthenticatedContext,
     @Body(new ZodValidationPipe(CreateGrnSchema)) body: z.infer<typeof CreateGrnSchema>,
@@ -127,6 +149,37 @@ export class PurchasesController {
     const tid = resolveTenantId(user);
     resolveLocationAccess(user, body.locationId);
     const db = this.supabaseService.admin;
+
+    const po = unwrapSupabase(
+      await db
+        .from('purchase_orders')
+        .select('*, purchase_orders_items(*), goods_receipts(*, goods_receipts_items(*))')
+        .eq('tenant_id', tid)
+        .eq('id', body.purchaseOrderId)
+        .single(),
+      'Lookup purchase order for GRN',
+    );
+
+    const receivedMap = new Map<string, number>();
+    for (const r of (po.goods_receipts ?? []) as Array<{ goods_receipts_items?: Array<{ variant_id: string; quantity: number }> }>) {
+      for (const item of r.goods_receipts_items ?? []) {
+        receivedMap.set(item.variant_id, (receivedMap.get(item.variant_id) ?? 0) + Number(item.quantity));
+      }
+    }
+
+    const poLines = ((po.purchase_orders_items ?? []) as Array<{ variant_id: string; quantity: number; unit_cost_minor: number }>).map(
+      (i) => ({
+        variantId: i.variant_id,
+        orderedQuantity: Number(i.quantity),
+        receivedSoFarQuantity: receivedMap.get(i.variant_id) ?? 0,
+        unitCostMinor: Number(i.unit_cost_minor),
+      }),
+    );
+
+    const progress = evaluateGoodsReceiptProgress(
+      poLines,
+      body.items.map((i) => ({ variantId: i.variantId, receiveQuantity: i.quantity })),
+    );
 
     const grn = unwrapSupabase(
       await db
@@ -164,7 +217,63 @@ export class PurchasesController {
       });
     }
 
-    return grn;
+    await db
+      .from('purchase_orders')
+      .update({ status: progress.nextStatus })
+      .eq('tenant_id', tid)
+      .eq('id', body.purchaseOrderId);
+
+    return { grn, nextPoStatus: progress.nextStatus, lineSummary: progress.lineSummary };
+  }
+
+  @Post('returns')
+  @RequirePermissions('purchases.orders:create')
+  @ApiOperation({ summary: 'Post purchase return to supplier and deduct stock atomically' })
+  async createPurchaseReturn(
+    @CurrentUser() user: AuthenticatedContext,
+    @Body(new ZodValidationPipe(PurchaseReturnSchema)) body: z.infer<typeof PurchaseReturnSchema>,
+  ) {
+    const tid = resolveTenantId(user);
+    resolveLocationAccess(user, body.locationId);
+    const db = this.supabaseService.admin;
+
+    const pr = unwrapSupabase(
+      await db
+        .from('purchase_returns')
+        .insert({
+          tenant_id: tid,
+          document_no: body.documentNo,
+          supplier_id: body.supplierId,
+          location_id: body.locationId,
+          status: 'posted',
+        })
+        .select()
+        .single(),
+      'Create purchase return',
+    );
+
+    await db.from('purchase_returns_items').insert(
+      body.items.map((i) => ({
+        tenant_id: tid,
+        document_id: pr.id,
+        variant_id: i.variantId,
+        quantity: i.quantity,
+        unit_cost_minor: i.unitCostMinor,
+      })),
+    );
+
+    for (const [idx, item] of body.items.entries()) {
+      await this.inventoryService.applyMovement({
+        tenantId: tid,
+        locationId: body.locationId,
+        variantId: item.variantId,
+        quantityDelta: -item.quantity,
+        eventKey: `purchase-return:${pr.id}:${idx}`,
+        reason: 'purchase_return',
+      });
+    }
+
+    return pr;
   }
 }
 

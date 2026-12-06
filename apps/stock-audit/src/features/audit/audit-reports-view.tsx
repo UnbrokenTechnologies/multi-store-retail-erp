@@ -53,8 +53,8 @@ export function AuditReportsView() {
   const qParam = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
 
   const query = useQuery({
-    queryKey: ['audit-report', selection.locationId, user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['audit-report', selection.locationId, user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<AuditReportRow[]>(`/reports/audit${qParam}`),
   });
 

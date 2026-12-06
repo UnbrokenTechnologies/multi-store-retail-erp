@@ -34,7 +34,7 @@ const supabase = createClient(url, key, {
 });
 
 async function run() {
-  const tables = ['tenants', 'platform_admins', 'companies', 'stores', 'products', 'employees'];
+  const tables = ['tenants', 'companies', 'stores', 'registers', 'products', 'employees'];
   for (const table of tables) {
     const { count, error } = await supabase
       .from(table)
@@ -45,7 +45,7 @@ async function run() {
     }
     console.log(`Supabase table ${table}: OK (rows=${count ?? 0})`);
   }
-  console.log('Supabase connectivity and core schema check passed.');
+  console.log('Supabase single-company connectivity and core schema check passed.');
 }
 
 run();

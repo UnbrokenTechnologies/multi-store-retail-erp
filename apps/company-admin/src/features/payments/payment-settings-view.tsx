@@ -38,7 +38,7 @@ interface DeviceRow {
 
 const DEVICE_COLS: ColumnDef<DeviceRow, unknown>[] = [
   { accessorKey: 'device_key', header: 'Device Key' },
-  { accessorKey: 'register_id', header: 'Register', cell: ({ row }) => row.original.register_id.slice(0, 8) },
+  { accessorKey: 'register_id', header: 'Counter', cell: ({ row }) => row.original.register_id.slice(0, 8) },
   {
     accessorKey: 'active',
     header: 'Status',
@@ -55,18 +55,18 @@ export function PaymentSettingsView() {
   const qc = useQueryClient();
 
   const providersQuery = useQuery({
-    queryKey: ['company-providers', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['company-providers', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<ProviderResp>('/payments/providers'),
   });
   const registersQuery = useQuery({
-    queryKey: ['company-registers', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['company-registers', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<RegisterRow[]>('/registers'),
   });
   const devicesQuery = useQuery({
-    queryKey: ['company-devices', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['company-devices', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<DeviceRow[]>('/devices'),
   });
 
@@ -81,7 +81,7 @@ export function PaymentSettingsView() {
     try {
       await apiFetch('/registers', { method: 'POST', body: { locationId: loc, code: registerCode } });
       await qc.invalidateQueries({ queryKey: ['company-registers'] });
-      pushToast({ title: 'Billing register added', variant: 'success' });
+      pushToast({ title: 'Billing counter added', variant: 'success' });
     } catch (err) {
       pushToast({ title: 'Failed', description: err instanceof Error ? err.message : 'Error', variant: 'error' });
     }
@@ -108,6 +108,7 @@ export function PaymentSettingsView() {
       <Card>
         <CardHeader>
           <CardTitle>Configured Payment Gateways &amp; Terminals</CardTitle>
+          <Badge variant="warning">MOCK MODE ACTIVE</Badge>
         </CardHeader>
         <CardContent className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           {(providersQuery.data?.supported ?? []).map((code) => {
@@ -132,17 +133,17 @@ export function PaymentSettingsView() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card>
           <CardHeader>
-            <CardTitle>Billing Counter Registers</CardTitle>
+            <CardTitle>Billing Counters</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <form onSubmit={createRegister} className="flex gap-2">
               <Input
                 required
-                placeholder="Register Code (POS-02)"
+                placeholder="Counter Code (POS-02)"
                 value={registerCode}
                 onChange={(e) => setRegisterCode(e.target.value.toUpperCase())}
               />
-              <Button type="submit">Add Register</Button>
+              <Button type="submit">Add Counter</Button>
             </form>
             <div className="space-y-1.5 text-xs">
               {(registersQuery.data ?? []).map((r) => (
@@ -151,7 +152,7 @@ export function PaymentSettingsView() {
                   className="flex justify-between rounded border border-[#E2E8F0] dark:border-slate-800 px-3 py-2"
                 >
                   <span className="font-semibold">{r.code}</span>
-                  <span className="text-slate-500">Loc {r.location_id.slice(0, 8)}</span>
+                  <span className="text-slate-500">Store {r.location_id.slice(0, 8)}</span>
                 </div>
               ))}
             </div>
@@ -160,12 +161,12 @@ export function PaymentSettingsView() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Bound POS Devices</CardTitle>
+            <CardTitle>Registered POS Devices</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <form onSubmit={registerDevice} className="grid grid-cols-3 gap-2">
               <Select
-                aria-label="Register"
+                aria-label="Counter"
                 value={registerId || registersQuery.data?.[0]?.id || ''}
                 onChange={(e) => setRegisterId(e.target.value)}
               >

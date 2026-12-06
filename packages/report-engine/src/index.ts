@@ -18,7 +18,7 @@ export function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-export function toCsv<T extends Record<string, unknown>>(
+export function toCsv<T extends object>(
   rows: T[],
   columns?: Array<{ key: keyof T; label: string }>,
 ): string {
@@ -35,7 +35,7 @@ export function toCsv<T extends Record<string, unknown>>(
   return [header, ...body].join('\r\n');
 }
 
-export function toExcelTsv<T extends Record<string, unknown>>(
+export function toExcelTsv<T extends object>(
   rows: T[],
   columns?: Array<{ key: keyof T; label: string }>,
 ): string {

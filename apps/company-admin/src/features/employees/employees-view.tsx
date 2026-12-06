@@ -24,6 +24,8 @@ interface EmployeeApiRow {
   name: string;
   active: boolean;
   created_at: string;
+  roles?: string[];
+  locationIds?: string[];
 }
 
 interface RoleApiRow {
@@ -56,7 +58,7 @@ export function EmployeesView() {
     const targetRole = roleId || rolesQuery.data?.[0]?.id;
     const targetLoc = locationId || user?.locationIds[0];
     if (!targetRole || !targetLoc) {
-      pushToast({ title: 'Select role and location', variant: 'warning' });
+      pushToast({ title: 'Select role and store location', variant: 'warning' });
       return;
     }
     try {
@@ -109,9 +111,27 @@ export function EmployeesView() {
     }
   }
 
+  async function revokeSessions(emp: EmployeeApiRow) {
+    try {
+      await apiFetch(`/employees/${emp.id}/revoke-sessions`, { method: 'POST' });
+      pushToast({ title: `Sessions revoked for ${emp.name}`, variant: 'success' });
+    } catch (err) {
+      pushToast({
+        title: 'Session revocation failed',
+        description: err instanceof Error ? err.message : 'Error',
+        variant: 'error',
+      });
+    }
+  }
+
   const columns: ColumnDef<EmployeeApiRow, unknown>[] = [
     { accessorKey: 'employee_code', header: 'Code' },
     { accessorKey: 'name', header: 'Name' },
+    {
+      id: 'roles',
+      header: 'Roles',
+      cell: ({ row }) => (row.original.roles ?? []).join(', ') || '—',
+    },
     {
       accessorKey: 'active',
       header: 'Status',
@@ -123,11 +143,16 @@ export function EmployeesView() {
     },
     {
       id: 'actions',
-      header: 'Action',
+      header: 'Actions',
       cell: ({ row }) => (
-        <Button size="sm" variant="outline" onClick={() => void toggleEmployee(row.original)}>
-          {row.original.active ? 'Deactivate' : 'Activate'}
-        </Button>
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => void toggleEmployee(row.original)}>
+            {row.original.active ? 'Deactivate' : 'Activate'}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void revokeSessions(row.original)}>
+            Revoke Sessions
+          </Button>
+        </div>
       ),
     },
   ];
@@ -136,7 +161,7 @@ export function EmployeesView() {
     <div className="space-y-5">
       <Card>
         <CardHeader>
-          <CardTitle>Invite Employee</CardTitle>
+          <CardTitle>Invite / Create Employee</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleInvite} className="grid grid-cols-1 md:grid-cols-6 gap-2">
@@ -184,7 +209,7 @@ export function EmployeesView() {
             >
               {(user?.locationIds ?? []).map((loc) => (
                 <option key={loc} value={loc}>
-                  Location {loc.slice(0, 8)}
+                  Store {loc.slice(0, 8)}
                 </option>
               ))}
             </Select>

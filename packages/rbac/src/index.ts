@@ -12,21 +12,23 @@ export const PERMISSION_ACTIONS: PermissionAction[] = [
   'delete',
   'approve',
   'reject',
+  'import',
   'export',
   'print',
   'cancel',
   'refund',
   'apply_discount',
   'override_price',
+  'transfer_stock',
+  'receive_stock',
+  'adjust_stock',
   'manage_settings',
 ];
 
 export const PERMISSION_MODULES = [
-  'platform.tenants',
-  'platform.subscriptions',
-  'platform.settings',
   'company.profile',
   'company.locations',
+  'company.registers',
   'company.employees',
   'company.roles',
   'company.devices',
@@ -54,7 +56,6 @@ export const PERMISSION_MODULES = [
   'reports.inventory',
   'reports.audit',
   'reports.company',
-  'reports.saas',
   'sync.offline',
 ] as const;
 
@@ -68,12 +69,54 @@ export const ALL_PERMISSION_CODES: string[] = PERMISSION_MODULES.flatMap((mod) =
   PERMISSION_ACTIONS.map((action) => makePermissionCode(mod, action)),
 );
 
-const ALL_TENANT_PERMS = ALL_PERMISSION_CODES.filter((code) => !code.startsWith('platform.'));
+export const COMPANY_WIDE_ROLES: ReadonlySet<string> = new Set([
+  'Company Owner',
+  'Company Administrator',
+]);
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
-  'SaaS Super Admin': ALL_PERMISSION_CODES,
-  'Company Administrator': ALL_TENANT_PERMS,
+  'Company Owner': ALL_PERMISSION_CODES,
+  'Company Administrator': ALL_PERMISSION_CODES,
+  'Regional Manager': [
+    'company.locations:view',
+    'company.registers:view',
+    'company.employees:view',
+    'catalog.products:view',
+    'catalog.pricing:view',
+    'catalog.pricing:edit',
+    'inventory.stock:view',
+    'inventory.transfers:view',
+    'inventory.transfers:create',
+    'inventory.transfers:approve',
+    'inventory.transfers:transfer_stock',
+    'inventory.transfers:receive_stock',
+    'inventory.adjustments:view',
+    'inventory.adjustments:approve',
+    'pos.billing:view',
+    'pos.cash_register:view',
+    'pos.cash_register:approve',
+    'pos.returns:view',
+    'pos.returns:approve',
+    'promotions.offers:view',
+    'promotions.offers:approve',
+    'audit.sessions:view',
+    'audit.approvals:view',
+    'audit.approvals:approve',
+    'audit.approvals:reject',
+    'reports.pos:view',
+    'reports.pos:export',
+    'reports.inventory:view',
+    'reports.inventory:export',
+    'reports.audit:view',
+    'reports.company:view',
+    'reports.company:export',
+  ],
   'Store Manager': [
+    'company.registers:view',
+    'company.registers:edit',
+    'company.employees:view',
+    'catalog.products:view',
+    'catalog.pricing:view',
     'pos.billing:view',
     'pos.billing:create',
     'pos.billing:cancel',
@@ -97,6 +140,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'inventory.transfers:view',
     'inventory.transfers:create',
     'inventory.transfers:approve',
+    'inventory.transfers:transfer_stock',
+    'inventory.transfers:receive_stock',
+    'purchases.receipts:view',
+    'purchases.receipts:create',
+    'purchases.receipts:receive_stock',
+    'audit.sessions:view',
     'audit.approvals:view',
     'audit.approvals:approve',
     'audit.approvals:reject',
@@ -105,20 +154,52 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'reports.inventory:view',
     'payments.transactions:view',
     'payments.refunds:create',
-  ],
-  Cashier: [
-    'pos.billing:view',
-    'pos.billing:create',
-    'pos.billing:print',
-    'pos.cash_register:view',
-    'pos.cash_register:create',
-    'pos.returns:view',
-    'pos.exchanges:view',
-    'customers.loyalty:view',
-    'customers.loyalty:create',
-    'inventory.stock:view',
-    'payments.transactions:view',
+    'sync.offline:view',
     'sync.offline:create',
+    'sync.offline:approve',
+  ],
+  'Inventory Manager': [
+    'catalog.products:view',
+    'catalog.products:create',
+    'catalog.products:edit',
+    'catalog.products:import',
+    'catalog.products:export',
+    'catalog.pricing:view',
+    'catalog.pricing:edit',
+    'inventory.stock:view',
+    'inventory.stock:create',
+    'inventory.stock:adjust_stock',
+    'inventory.transfers:view',
+    'inventory.transfers:create',
+    'inventory.transfers:approve',
+    'inventory.transfers:transfer_stock',
+    'inventory.transfers:receive_stock',
+    'inventory.adjustments:view',
+    'inventory.adjustments:create',
+    'inventory.adjustments:approve',
+    'inventory.adjustments:adjust_stock',
+    'promotions.offers:view',
+    'promotions.offers:create',
+    'promotions.offers:edit',
+    'reports.inventory:view',
+    'reports.inventory:export',
+  ],
+  'Purchase Manager': [
+    'suppliers.profiles:view',
+    'suppliers.profiles:create',
+    'suppliers.profiles:edit',
+    'purchases.orders:view',
+    'purchases.orders:create',
+    'purchases.orders:edit',
+    'purchases.orders:approve',
+    'purchases.orders:reject',
+    'purchases.receipts:view',
+    'purchases.receipts:create',
+    'purchases.receipts:receive_stock',
+    'catalog.products:view',
+    'inventory.stock:view',
+    'reports.inventory:view',
+    'reports.inventory:export',
   ],
   Accountant: [
     'reports.pos:view',
@@ -132,23 +213,51 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'payments.reconciliation:approve',
     'purchases.orders:view',
     'purchases.receipts:view',
+    'suppliers.profiles:view',
+    'customers.loyalty:view',
   ],
-  'Inventory Manager': [
-    'catalog.products:view',
-    'catalog.products:create',
-    'catalog.products:edit',
-    'catalog.pricing:view',
-    'catalog.pricing:edit',
+  Cashier: [
+    'pos.billing:view',
+    'pos.billing:create',
+    'pos.billing:print',
+    'pos.cash_register:view',
+    'pos.cash_register:create',
+    'pos.returns:view',
+    'pos.exchanges:view',
+    'customers.loyalty:view',
+    'customers.loyalty:create',
     'inventory.stock:view',
-    'inventory.stock:create',
-    'inventory.transfers:view',
-    'inventory.transfers:create',
-    'inventory.transfers:approve',
-    'inventory.adjustments:view',
-    'inventory.adjustments:create',
-    'inventory.adjustments:approve',
+    'payments.transactions:view',
+    'sync.offline:view',
+    'sync.offline:create',
+  ],
+  'Stock Auditor': [
+    'audit.sessions:view',
+    'audit.sessions:create',
+    'audit.counts:view',
+    'audit.counts:create',
+    'audit.counts:edit',
+    'inventory.stock:view',
+    'reports.audit:view',
+    'reports.audit:export',
+  ],
+  'Sales Executive': [
+    'pos.billing:view',
+    'pos.billing:create',
+    'pos.billing:print',
+    'customers.loyalty:view',
+    'customers.loyalty:create',
+    'inventory.stock:view',
+  ],
+  'Report Viewer': [
+    'reports.pos:view',
+    'reports.pos:export',
     'reports.inventory:view',
     'reports.inventory:export',
+    'reports.audit:view',
+    'reports.audit:export',
+    'reports.company:view',
+    'reports.company:export',
   ],
   'Warehouse Manager': [
     'inventory.stock:view',
@@ -156,43 +265,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'inventory.transfers:view',
     'inventory.transfers:create',
     'inventory.transfers:approve',
+    'inventory.transfers:transfer_stock',
+    'inventory.transfers:receive_stock',
     'purchases.receipts:view',
     'purchases.receipts:create',
+    'purchases.receipts:receive_stock',
     'reports.inventory:view',
-  ],
-  'Purchase Manager': [
-    'suppliers.profiles:view',
-    'suppliers.profiles:create',
-    'suppliers.profiles:edit',
-    'purchases.orders:view',
-    'purchases.orders:create',
-    'purchases.orders:edit',
-    'purchases.orders:approve',
-    'purchases.receipts:view',
-    'purchases.receipts:create',
-    'catalog.products:view',
-    'reports.inventory:view',
-  ],
-  'Stock Auditor': [
-    'audit.sessions:view',
-    'audit.sessions:create',
-    'audit.counts:view',
-    'audit.counts:create',
-    'inventory.stock:view',
-    'reports.audit:view',
-  ],
-  'Sales Executive': [
-    'pos.billing:view',
-    'pos.billing:create',
-    'customers.loyalty:view',
-    'customers.loyalty:create',
-    'inventory.stock:view',
-  ],
-  'Report Viewer': [
-    'reports.pos:view',
-    'reports.inventory:view',
-    'reports.audit:view',
-    'reports.company:view',
   ],
 };
 
@@ -201,16 +279,14 @@ const APP_REQUIRED_PREFIXES: Record<AppCode, string[]> = {
   'back-office': ['catalog.', 'suppliers.', 'purchases.', 'inventory.', 'promotions.', 'reports.inventory'],
   'stock-audit': ['audit.', 'reports.audit'],
   'company-admin': ['company.', 'reports.company', 'payments.reconciliation'],
-  'super-admin': ['platform.', 'reports.saas'],
 };
 
-export function resolveAllowedApps(ctx: Pick<AuthenticatedContext, 'isPlatformAdmin' | 'permissions'>): AppCode[] {
-  if (ctx.isPlatformAdmin) {
-    return ['super-admin', 'retail-pos', 'back-office', 'stock-audit', 'company-admin'];
+export function resolveAllowedApps(ctx: Pick<AuthenticatedContext, 'roles' | 'permissions'>): AppCode[] {
+  if (ctx.roles.some((r) => COMPANY_WIDE_ROLES.has(r))) {
+    return ['retail-pos', 'back-office', 'stock-audit', 'company-admin'];
   }
   const apps: AppCode[] = [];
   for (const [app, prefixes] of Object.entries(APP_REQUIRED_PREFIXES) as [AppCode, string[]][]) {
-    if (app === 'super-admin') continue;
     if (ctx.permissions.some((p) => prefixes.some((prefix) => p.startsWith(prefix)))) {
       apps.push(app);
     }
@@ -226,50 +302,62 @@ export class AuthorizationError extends Error {
   }
 }
 
+export function isCompanyWideRole(ctx: Pick<AuthenticatedContext, 'roles'>): boolean {
+  return ctx.roles.some((r) => COMPANY_WIDE_ROLES.has(r));
+}
+
 export function assertPermission(ctx: AuthenticatedContext, requiredPermission: string): void {
-  if (ctx.isPlatformAdmin) return;
+  if (ctx.roles.includes('Company Owner')) return;
   if (!ctx.permissions.includes(requiredPermission)) {
     throw new AuthorizationError(`Missing required permission: ${requiredPermission}`);
   }
 }
 
 export function assertLocationAccess(ctx: AuthenticatedContext, locationId: string): void {
-  if (ctx.isPlatformAdmin) return;
+  if (isCompanyWideRole(ctx)) return;
   if (!ctx.locationIds.includes(locationId)) {
-    throw new AuthorizationError(`Access denied for location ${locationId}`);
+    throw new AuthorizationError(`Access denied for store/location ${locationId}`);
   }
 }
 
-export function assertTenantScope(ctx: AuthenticatedContext, requestedTenantId?: string | null): string {
-  if (ctx.isPlatformAdmin) {
-    const resolved = requestedTenantId || ctx.tenantId;
-    if (!resolved) {
-      throw new AuthorizationError('Select an active tenant first to access tenant-scoped records');
-    }
-    return resolved;
+export function assertRegisterAccess(ctx: AuthenticatedContext, registerId: string): void {
+  if (isCompanyWideRole(ctx)) return;
+  if (ctx.registerIds.length > 0 && !ctx.registerIds.includes(registerId)) {
+    throw new AuthorizationError(`Access denied for billing counter ${registerId}`);
   }
-  if (!ctx.tenantId) {
-    throw new AuthorizationError('Active tenant context missing');
+}
+
+export function assertSingleCompanyScope(
+  ctx: Pick<AuthenticatedContext, 'companyId'>,
+  requestedCompanyId?: string | null,
+): string {
+  if (!ctx.companyId) {
+    throw new AuthorizationError('Single company context missing');
   }
-  if (requestedTenantId && requestedTenantId !== ctx.tenantId) {
-    throw new AuthorizationError('Cross-tenant access rejected');
+  if (requestedCompanyId && requestedCompanyId !== ctx.companyId) {
+    throw new AuthorizationError('Multi-company access is disabled in single-company ERP');
   }
-  return ctx.tenantId;
+  return ctx.companyId;
 }
 
 /**
- * Preserved privilege-escalation guard from legacy rbac.mjs:
- * A tenant admin/user cannot create or modify a role containing permissions they do not possess.
+ * Privilege-escalation guard:
+ * An employee cannot create or modify a role containing permissions they do not possess,
+ * nor grant legacy SaaS platform.* permissions.
  */
 export function validateRoleAssignmentScope(
   actorPermissions: string[],
   targetPermissions: string[],
-  isActorPlatformAdmin: boolean,
+  isCompanyOwner = false,
 ): void {
-  if (isActorPlatformAdmin) return;
-  const forbidden = targetPermissions.filter(
-    (perm) => perm.startsWith('platform.') || !actorPermissions.includes(perm),
+  const forbiddenPlatform = targetPermissions.filter(
+    (perm) => perm.startsWith('platform.') || perm.startsWith('reports.saas'),
   );
+  if (forbiddenPlatform.length > 0) {
+    throw new AuthorizationError('Legacy SaaS permissions cannot be assigned');
+  }
+  if (isCompanyOwner) return;
+  const forbidden = targetPermissions.filter((perm) => !actorPermissions.includes(perm));
   if (forbidden.length > 0) {
     throw new AuthorizationError(
       `Cannot grant permissions outside actor scope: ${forbidden.join(', ')}`,

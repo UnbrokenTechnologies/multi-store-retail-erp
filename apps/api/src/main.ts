@@ -8,7 +8,6 @@ import { loadServerEnv } from '@retail-erp/config';
 import { AppModule } from './app.module';
 import { StructuredLogger } from './common/structured-logger';
 
-// Ensure .env is loaded even when started via `nest start --watch`
 const rootEnvPath = resolve(process.cwd(), '../../.env');
 const localEnvPath = resolve(process.cwd(), '.env');
 if (typeof process.loadEnvFile === 'function') {
@@ -32,8 +31,10 @@ async function bootstrap() {
   });
 
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('Retail ERP Enterprise SaaS API')
-    .setDescription('Multi-tenant Retail ERP REST API with Supabase Auth, RBAC, GST Billing, Inventory, Audit & Payments')
+    .setTitle('Single Company, Multi-Store Retail ERP API')
+    .setDescription(
+      'Enterprise Retail ERP REST API with Supabase Auth, Employee RBAC, GST Billing, Inventory, Transfers, Stock Audit & Payments',
+    )
     .setVersion('1.0.0')
     .addBearerAuth()
     .build();
@@ -42,7 +43,10 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   await app.listen(env.API_PORT, env.API_HOST);
-  logger.log(`API listening on http://${env.API_HOST}:${env.API_PORT}/api/v1 (Swagger: /api/docs)`, 'Bootstrap');
+  logger.log(
+    `API listening on http://${env.API_HOST}:${env.API_PORT}/api/v1 (Swagger: /api/docs)`,
+    'Bootstrap',
+  );
 }
 
 void bootstrap();

@@ -11,12 +11,9 @@ import {
   primaryKey,
 } from 'drizzle-orm/pg-core';
 
-// --- Platform & Organization ---
-
-export const platformAdmins = pgTable('platform_admins', {
-  userId: uuid('user_id').primaryKey(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+// --- Organization (Single Company, Multi-Store) ---
+// Note: tenants / tenant_members are preserved only for internal composite FK compatibility.
+// Legacy SaaS tables (subscriptions, platform_admins) are intentionally inactive.
 
 export const tenants = pgTable('tenants', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -73,15 +70,6 @@ export const registers = pgTable('registers', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   code: text('code').notNull(),
   locationId: uuid('location_id').notNull(),
-});
-
-export const subscriptions = pgTable('subscriptions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  plan: text('plan').notNull(),
-  status: text('status').notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }),
 });
 
 export const settings = pgTable('settings', {
@@ -386,4 +374,93 @@ export const activityLogs = pgTable('activity_logs', {
   action: text('action').notNull(),
   details: jsonb('details').notNull().default({}),
   employeeId: uuid('employee_id').notNull(),
+});
+
+// --- Single-Company Extensions (0012_single_company_erp.sql) ---
+
+export const branches = pgTable('branches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  name: text('name').notNull(),
+  code: text('code').notNull(),
+  region: text('region'),
+  address: text('address'),
+  stateCode: text('state_code').notNull().default('27'),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const companyGstRegistrations = pgTable('company_gst_registrations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  gstin: text('gstin').notNull(),
+  stateCode: text('state_code').notNull(),
+  legalName: text('legal_name'),
+  isPrimary: boolean('is_primary').notNull().default(false),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const storeProductOverrides = pgTable('store_product_overrides', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  locationId: uuid('location_id').notNull(),
+  variantId: uuid('variant_id').notNull(),
+  available: boolean('available').notNull().default(true),
+  sellingPriceMinor: bigint('selling_price_minor', { mode: 'number' }),
+  mrpMinor: bigint('mrp_minor', { mode: 'number' }),
+  minStock: numeric('min_stock'),
+  reorderLevel: numeric('reorder_level'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const purchaseRequisitions = pgTable('purchase_requisitions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  documentNo: text('document_no').notNull(),
+  locationId: uuid('location_id').notNull(),
+  requestedByEmployeeId: uuid('requested_by_employee_id'),
+  status: text('status').notNull().default('draft'),
+  notes: text('notes'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const purchaseInvoices = pgTable('purchase_invoices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  documentNo: text('document_no').notNull(),
+  supplierId: uuid('supplier_id').notNull(),
+  locationId: uuid('location_id').notNull(),
+  goodsReceiptId: uuid('goods_receipt_id'),
+  totalMinor: bigint('total_minor', { mode: 'number' }).notNull().default(0),
+  taxMinor: bigint('tax_minor', { mode: 'number' }).notNull().default(0),
+  paidMinor: bigint('paid_minor', { mode: 'number' }).notNull().default(0),
+  status: text('status').notNull().default('draft'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const supplierPayments = pgTable('supplier_payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  supplierId: uuid('supplier_id').notNull(),
+  purchaseInvoiceId: uuid('purchase_invoice_id'),
+  amountMinor: bigint('amount_minor', { mode: 'number' }).notNull(),
+  method: text('method').notNull(),
+  reference: text('reference'),
+  paidAt: timestamp('paid_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userSessions = pgTable('user_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  employeeId: uuid('employee_id'),
+  deviceLabel: text('device_label'),
+  ipAddress: text('ip_address'),
+  revoked: boolean('revoked').notNull().default(false),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

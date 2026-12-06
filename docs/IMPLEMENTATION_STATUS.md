@@ -1,28 +1,45 @@
-# Implementation Status
+# Implementation Status — Single Company, Multi-Store Retail ERP
 
-Last updated: Final Phase 12 Verification
+**Project Directory**: `D:\multi-store-retail-erp`  
+**Supabase Project**: Retail ERP (`qmmdnvicntoeuqgtsajp`)
 
-## Phase Status Summary
+---
 
-| Phase | Name | Status | Verification |
+## 1. Completed & Verified Features
+
+| Phase | Scope | Status | Verification Summary |
 |---|---|---|---|
-| Phase 0 | Existing Project Audit & Git Checkpoint | Completed | Baseline tests (`3/3`) & live Supabase introspection (87 tables + 3 views) verified |
-| Phase 1 | Monorepo Foundation | Completed | Turborepo + npm workspaces; 22 workspaces built (`npm run build`), `typecheck`, `lint` passing |
-| Phase 2 | Supabase Integration & Auth/RBAC | Completed | `JwtAuthGuard`, `PermissionsGuard`, `platform_admins` + employee/role/location resolution, `0012_enterprise_extensions.sql` authored (not yet pushed to production) |
-| Phase 3 | SaaS Super Admin & Company Admin | Completed | `apps/super-admin` (3004) + `apps/company-admin` (3003) + `TenantsModule`, `SubscriptionsModule`, `CompaniesModule`, `StoresModule`, `WarehousesModule`, `EmployeesModule`, `RolesModule`, `PermissionsModule` |
-| Phase 4 | Back Office & Inventory | Completed | `apps/back-office` (3001) + `ProductsModule`, `CategoriesModule`, `BrandsModule`, `SuppliersModule`, `PurchasesModule`, `InventoryModule`, `StockInwardModule`, `StockOutwardModule`, `StockTransferModule` |
-| Phase 5 | Retail POS | Completed | `apps/retail-pos` (3000) 3-panel layout + `BillingModule`, `SalesModule`, integer paise Indian GST (`CGST`/`SGST`/`IGST`), cash sessions & day closings, 58mm/80mm/A4 print templates |
-| Phase 6 | Returns, Exchanges & Promotions | Completed | `ReturnsModule` (over-return prevention, credit notes), `ExchangesModule`, `DiscountsModule`, `PromotionsModule`, `CustomersModule` (loyalty & store credit), `@retail-erp/promotion-engine` |
-| Phase 7 | Stock Audit | Completed | `apps/stock-audit` (3002) + `StockAuditModule` (blind/guided sessions, variance tracking, duplicate-approval blocking, stock-changed recount guard) |
-| Phase 8 | Payment Engine | Completed | `@retail-erp/payment-engine` + `PaymentsModule`, `WebhooksModule` (HMAC-SHA256 + replay protection), `RefundsModule`, `ReconciliationModule`, 7 adapters in `MOCK` mode |
-| Phase 9 | Reports & Analytics | Completed | `@retail-erp/report-engine` (CSV/Excel TSV/printable HTML) + `ReportsModule` backed by `report_sales`, `report_stock`, `report_audit` |
-| Phase 10 | Electron Desktop POS | Completed | `apps/pos-desktop` with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP, allowlisted IPC, SQLite `pos-offline.sqlite`, NSIS Windows config |
-| Phase 11 | Offline Synchronization | Completed | `@retail-erp/sync-engine` + IndexedDB browser outbox + SQLite desktop outbox + `SynchronizationModule` (`idempotencyKey`, cash-only offline rule, conflict detection & manual resolution) |
-| Phase 12 | Production Readiness & QA | Completed | `npm run build`, `npm run typecheck`, `npm run lint`, `npm test` (2 Jest + 11 Vitest), `npm run test:e2e` (6 Playwright tests), and `npm run test:supabase` verified |
+| Phase 0 & 1 | Existing Audit, Single-Company Architecture & DB Audit | Completed | Live introspection verified **87 tables**, **3 views**, **12 RPCs**, 1 company (`UBT`, `0aaae443-d9a8-4fe2-8887-96b88e633790`), 1 internal tenant (`c20a2dd7-8369-47fa-be60-34f44a76a9df`). Generated [DATABASE_AUDIT.md](file:///D:/multi-store-retail-erp/docs/DATABASE_AUDIT.md), [DATABASE_ERD.md](file:///D:/multi-store-retail-erp/docs/DATABASE_ERD.md), and non-destructive [0012_single_company_erp.sql](file:///D:/multi-store-retail-erp/supabase/migrations/0012_single_company_erp.sql). |
+| Phase 2 | Single-Company Monorepo Foundation | Completed | Turborepo + npm workspaces across **24** packages (`4` Next.js web apps, NestJS API, Electron Desktop POS, `18` shared packages including `@retail-erp/tax-engine`, `@retail-erp/purchase-engine`, `@retail-erp/audit-engine`). Removed `apps/super-admin`, `TenantsModule`, `SubscriptionsModule`. |
+| Phase 3 | Supabase Integration, Auth & Employee RBAC | Completed | Generated live TypeScript DB types (`packages/database/src/supabase-types.ts`). Implemented `SingleCompanyService`, `JwtAuthGuard`, `PermissionsGuard`, `assertSingleCompanyScope`, `assertLocationAccess`, `assertRegisterAccess`, `validateRoleAssignmentScope`. Ignored legacy `platform_admins` & `x-tenant-id`. |
+| Phase 4 | Company Admin (`3003`) | Completed | Real DB Company Dashboard (`/reports/company-dashboard`), Single Company Profile & Multi-GST Registrations (`POST /companies` disabled with `403`), Branches & Stores & Billing Counters, Employees & Session Revocation, Custom Roles & Permission Matrix, Payment Providers & Devices, Company Reports. |
+| Phase 5 | Back Office (`3001`) | Completed | Central Product Catalog & Store-Specific Pricing/Availability Overrides, Suppliers, POs & Partial/Full GRNs (`@retail-erp/purchase-engine`), Stock Ledger, 10-Status Store-to-Store Stock Transfer Workflow (`draft -> pending_approval -> approved/reserved -> dispatched -> in_transit -> partially_received -> received/rejected/cancelled`), Promotions & Offers, Inventory Reports. |
+| Phase 6 & 7 | Retail POS (`3000`), GST, Returns, Exchanges & Promotions | Completed | 3-panel touchscreen POS, barcode scan, store-specific pricing/availability, server-enforced discount/price-override permissions, exact minor-unit Indian GST (`CGST`/`SGST`/`IGST`), sequential FY invoice numbering, cash sessions & day closings, returns, exchanges, credit notes, loyalty & store credit ledger, 58mm/80mm/A4 print templates. |
+| Phase 8 | Stock Audit (`3002`) | Completed | Blind/guided audit sessions, barcode counting, `@retail-erp/audit-engine` variance calculation, recount request, dual-control separation of duties & duplicate-approval prevention, approved stock adjustments. |
+| Phase 9 | Payment Engine (`MOCK` Mode) | Completed | Provider-independent state machine, hybrid split tenders, Dynamic UPI QR, Mock EDC terminal, HMAC-SHA256 webhook verification + replay protection, refunds, settlements, reconciliation across 7 provider adapters (`razorpay`, `phonepe`, `paytm`, `pinelabs`, `worldline`, `cashfree`, `bharatpe`). |
+| Phase 10 | Reports & Analytics | Completed | Company Dashboard, Store Performance Comparison, `report_sales`, `report_stock`, `report_audit`, GST summary, Activity Logs, CSV & Excel TSV export. |
+| Phase 11 & 12 | Windows Desktop POS & Offline Sync | Completed | Electron (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, CSP, allowlisted IPC), SQLite offline catalog/session/outbox, cash-only offline rule, idempotent sync & conflict detection, NSIS installer built (`apps/pos-desktop/release/Retail ERP POS Setup 1.0.0.exe`). |
 
-## Remaining External / Production Dependencies & Blockers
+---
 
-1. **Additive Migration `0012_enterprise_extensions.sql` Review & Apply**: Created at [0012_enterprise_extensions.sql](file:///D:/retail-erp/supabase/migrations/0012_enterprise_extensions.sql) and **not** applied to live Supabase (`qmmdnvicntoeuqgtsajp`) without explicit user approval and staging verification.
-2. **Optional Direct PostgreSQL Env Vars**: `.env` currently provides `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and `PORT`; `DATABASE_URL` and `SUPABASE_JWT_SECRET` are optional additions if direct `pg`/Drizzle pool queries or local HS256 verification are desired.
-3. **Live Payment Provider Credentials**: All 7 payment provider adapters (`razorpay`, `phonepe`, `paytm`, `pinelabs`, `worldline`, `cashfree`, `bharatpe`) operate in `MOCK` mode. `SANDBOX` / `LIVE` execution requires merchant credentials and official webhook secrets.
-4. **Physical POS Hardware**: Thermal ESC/POS USB/Serial printers, USB HID barcode scanners, RJ11 cash drawers, RS-232 weighing scales, and physical EDC card terminals require on-site device testing.
+## 2. Commands Executed & Observed Test Results
+
+- `npm run env:check` -> Passed (verified `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `APP_COMPANY_ID`, `APP_INTERNAL_TENANT_ID`, `PAYMENT_MODE`).
+- `npm run test:supabase` -> Passed (`tenants`, `companies`, `stores`, `registers`, `products`, `employees` live connectivity verified).
+- `npm run build` -> Passed (**24/24** workspaces built cleanly).
+- `npm run typecheck` -> Passed (**24/24** workspaces typechecked cleanly).
+- `npm run lint` -> Passed (**24/24** workspaces linted cleanly with `typescript-eslint`).
+- `npm test` -> Passed:
+  - `@retail-erp/api` Jest: `1` suite, `2/2` tests passed (`PermissionsGuard`).
+  - Vitest (`tests/unit/engines.test.ts`, `tests/integration/erp-flows.test.ts`, `tests/security/rbac.test.ts`): `3` files, `13/13` tests passed.
+- `npm run test:e2e` -> Passed (**5/5** Playwright browser & API tests across `Retail POS`, `Back Office`, `Stock Audit`, `Company Admin`, and NestJS API `/health` + `/companies` 401 guard + `/api/docs`, plus screenshot verification).
+- `npm run build:windows` -> Passed (built `apps/pos-desktop/release/Retail ERP POS Setup 1.0.0.exe` NSIS installer).
+
+---
+
+## 3. External Dependencies & Pending Approvals (Blocked Until User Action)
+
+1. **Apply Additive Migration `0012_single_company_erp.sql`**: Authored at [0012_single_company_erp.sql](file:///D:/multi-store-retail-erp/supabase/migrations/0012_single_company_erp.sql). **Not applied** to live production Supabase (`qmmdnvicntoeuqgtsajp`) awaiting explicit user review and staging verification.
+2. **Legacy SaaS Table Cleanup**: `public.subscriptions`, `public.platform_admins`, legacy `platform.*` permission rows, and legacy RPCs (`create_tenant`, `claim_platform_admin`, `is_platform_admin`) remain untouched in live Supabase to avoid destructive changes without explicit approval; all application routes and guards ignore/block them.
+3. **Live Payment Provider Credentials**: Payment adapters execute in `MOCK` mode (`PAYMENT_MODE=MOCK`). Enabling `SANDBOX` or `LIVE` requires official merchant credentials, webhook secrets, and provider certification.
+4. **Physical POS Hardware**: Physical USB/Serial ESC/POS thermal printers, RJ11 cash drawers, RS-232 weighing scales, and physical EDC card terminals require on-site device testing.

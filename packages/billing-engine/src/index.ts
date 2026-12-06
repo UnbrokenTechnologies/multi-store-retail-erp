@@ -1,9 +1,8 @@
+import { calculateGstBreakdown, isInterstateSupply, summarizeTaxByHsn, type HsnTaxSummaryRow } from '@retail-erp/tax-engine';
 import type { GstBreakdown, InvoiceType } from '@retail-erp/types';
-import {
-  assertSafeIntegerMinor,
-  multiplyQuantityMinor,
-  roundToNearestRupeeMinor,
-} from '@retail-erp/utils';
+import { multiplyQuantityMinor, roundToNearestRupeeMinor } from '@retail-erp/utils';
+
+export { calculateGstBreakdown };
 
 export interface BillingLineInput {
   variantId: string;
@@ -15,6 +14,7 @@ export interface BillingLineInput {
   taxRatePercent: number;
   taxInclusive: boolean;
   discountMinor?: number;
+  exempt?: boolean;
 }
 
 export interface CalculatedLineItem extends BillingLineInput {
@@ -47,54 +47,8 @@ export interface CalculatedInvoice {
   taxTotalMinor: number;
   roundOffMinor: number;
   grandTotalMinor: number;
+  hsnSummary: HsnTaxSummaryRow[];
   lines: CalculatedLineItem[];
-}
-
-export function calculateGstBreakdown(params: {
-  amountMinor: number;
-  ratePercent: number;
-  taxInclusive: boolean;
-  isInterstate: boolean;
-}): GstBreakdown {
-  assertSafeIntegerMinor(params.amountMinor, 'amountMinor');
-  if (params.ratePercent < 0 || params.ratePercent > 100) {
-    throw new Error('GST ratePercent must be between 0 and 100');
-  }
-
-  let taxableMinor: number;
-  let totalTaxMinor: number;
-
-  if (params.ratePercent === 0 || params.amountMinor === 0) {
-    taxableMinor = params.amountMinor;
-    totalTaxMinor = 0;
-  } else if (params.taxInclusive) {
-    taxableMinor = Math.round((params.amountMinor * 100) / (100 + params.ratePercent));
-    totalTaxMinor = params.amountMinor - taxableMinor;
-  } else {
-    taxableMinor = params.amountMinor;
-    totalTaxMinor = Math.round((params.amountMinor * params.ratePercent) / 100);
-  }
-
-  let cgstMinor = 0;
-  let sgstMinor = 0;
-  let igstMinor = 0;
-
-  if (params.isInterstate) {
-    igstMinor = totalTaxMinor;
-  } else {
-    cgstMinor = Math.floor(totalTaxMinor / 2);
-    sgstMinor = totalTaxMinor - cgstMinor;
-  }
-
-  return {
-    taxableMinor,
-    cgstMinor,
-    sgstMinor,
-    igstMinor,
-    totalTaxMinor,
-    isInterstate: params.isInterstate,
-    ratePercent: params.ratePercent,
-  };
 }
 
 export function calculateInvoiceTotals(input: InvoiceCalculationInput): CalculatedInvoice {
@@ -102,9 +56,7 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): Calculat
     throw new Error('Invoice must contain at least one line item');
   }
 
-  const posState = (input.placeOfSupplyStateCode || input.sellerStateCode).trim().toUpperCase();
-  const sellerState = input.sellerStateCode.trim().toUpperCase();
-  const isInterstate = posState !== sellerState;
+  const isInterstate = isInterstateSupply(input.sellerStateCode, input.placeOfSupplyStateCode);
 
   const preLines = input.lines.map((line) => {
     if (!Number.isFinite(line.quantity) || line.quantity <= 0) {
@@ -141,6 +93,7 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): Calculat
       ratePercent: line.taxRatePercent,
       taxInclusive: line.taxInclusive,
       isInterstate,
+      exempt: line.exempt,
     });
     const lineTotalMinor = line.taxInclusive
       ? netAfterDiscountMinor
@@ -179,6 +132,20 @@ export function calculateInvoiceTotals(input: InvoiceCalculationInput): Calculat
     taxTotalMinor,
     roundOffMinor,
     grandTotalMinor: roundedMinor,
+    hsnSummary: summarizeTaxByHsn(lines),
     lines,
   };
+}
+
+export function calculateExchangeSettlement(params: {
+  returnedTotalMinor: number;
+  replacementTotalMinor: number;
+}): {
+  settlementType: 'customer_pays' | 'store_credit_or_refund' | 'even';
+  differenceMinor: number;
+} {
+  const diff = params.replacementTotalMinor - params.returnedTotalMinor;
+  if (diff > 0) return { settlementType: 'customer_pays', differenceMinor: diff };
+  if (diff < 0) return { settlementType: 'store_credit_or_refund', differenceMinor: Math.abs(diff) };
+  return { settlementType: 'even', differenceMinor: 0 };
 }

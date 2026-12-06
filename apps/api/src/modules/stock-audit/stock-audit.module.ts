@@ -1,5 +1,7 @@
 import { Body, ConflictException, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { calculateAuditVariances, validateAuditApprovalDecision, type AuditSessionStatus } from '@retail-erp/audit-engine';
+import { isCompanyWideRole } from '@retail-erp/rbac';
 import type { AuthenticatedContext } from '@retail-erp/types';
 import { CreateAuditCountSchema } from '@retail-erp/validation';
 import { z } from 'zod';
@@ -17,7 +19,7 @@ const CreateAuditSessionSchema = z.object({
 });
 
 const DecisionSchema = z.object({
-  decision: z.enum(['approved', 'rejected']),
+  decision: z.enum(['approved', 'rejected', 'recount_requested']),
   notes: z.string().max(300).optional(),
 });
 
@@ -32,18 +34,30 @@ export class StockAuditController {
 
   @Get('sessions')
   @RequirePermissions('audit.sessions:view', 'audit.approvals:view')
-  @ApiOperation({ summary: 'List stock audit sessions' })
+  @ApiOperation({ summary: 'List stock audit sessions scoped to authorized stores/assignments' })
   async listSessions(@CurrentUser() user: AuthenticatedContext) {
     const tid = resolveTenantId(user);
-    const sessions = unwrapSupabase(
-      await this.supabaseService.admin
-        .from('audit_sessions')
-        .select('*')
-        .eq('tenant_id', tid)
-        .order('created_at', { ascending: false }),
-      'List audit sessions',
-    );
-    return sessions.map((s) => ({
+    const db = this.supabaseService.admin;
+    const [sessionsRes, assignRes] = await Promise.all([
+      db.from('audit_sessions').select('*').eq('tenant_id', tid).order('created_at', { ascending: false }),
+      db.from('audit_assignments').select('session_id, employee_id').eq('tenant_id', tid),
+    ]);
+
+    const sessions = unwrapSupabase(sessionsRes, 'List audit sessions');
+    const assignments = assignRes.data ?? [];
+
+    const visible = isCompanyWideRole(user)
+      ? sessions
+      : sessions.filter((s) => {
+          const inLoc = user.locationIds.includes(s.location_id as string);
+          const sessionAssigns = assignments.filter((a) => a.session_id === s.id);
+          if (user.roles.includes('Stock Auditor') && sessionAssigns.length > 0) {
+            return sessionAssigns.some((a) => a.employee_id === user.employeeId);
+          }
+          return inLoc;
+        });
+
+    return visible.map((s) => ({
       id: s.id,
       locationId: s.location_id,
       status: s.status,
@@ -102,6 +116,9 @@ export class StockAuditController {
       await db.from('audit_sessions').select('*').eq('tenant_id', tid).eq('id', body.sessionId).single(),
       'Lookup audit session',
     );
+    if (session.status === 'approved' || session.status === 'rejected') {
+      throw new ConflictException(`Cannot modify counts after session is ${session.status}`);
+    }
     resolveLocationAccess(user, session.location_id as string);
 
     const { data: bal } = await db
@@ -131,9 +148,34 @@ export class StockAuditController {
     );
   }
 
+  @Post('sessions/:id/submit')
+  @RequirePermissions('audit.counts:create', 'audit.sessions:edit')
+  @ApiOperation({ summary: 'Submit completed audit session for manager review and variance calculation' })
+  async submitForApproval(@CurrentUser() user: AuthenticatedContext, @Param('id') sessionId: string) {
+    const tid = resolveTenantId(user);
+    const db = this.supabaseService.admin;
+    const [sessionRes, countsRes] = await Promise.all([
+      db.from('audit_sessions').select('*').eq('tenant_id', tid).eq('id', sessionId).single(),
+      db.from('audit_counts').select('*').eq('tenant_id', tid).eq('session_id', sessionId),
+    ]);
+    const session = unwrapSupabase(sessionRes, 'Lookup session');
+    resolveLocationAccess(user, session.location_id as string);
+
+    const variance = calculateAuditVariances(
+      (countsRes.data ?? []).map((c) => ({
+        variantId: c.variant_id as string,
+        expectedQuantity: Number(c.expected),
+        countedQuantity: Number(c.counted),
+      })),
+    );
+
+    await db.from('audit_sessions').update({ status: 'submitted' }).eq('tenant_id', tid).eq('id', sessionId);
+    return { sessionId, status: 'submitted', variance };
+  }
+
   @Post('sessions/:id/decision')
   @RequirePermissions('audit.approvals:approve', 'audit.approvals:reject')
-  @ApiOperation({ summary: 'Approve or reject stock audit session; prevents duplicate adjustment on retry' })
+  @ApiOperation({ summary: 'Approve, reject, or request recount for stock audit session' })
   async decide(
     @CurrentUser() user: AuthenticatedContext,
     @Param('id') sessionId: string,
@@ -145,67 +187,81 @@ export class StockAuditController {
       await db.from('audit_sessions').select('*').eq('tenant_id', tid).eq('id', sessionId).single(),
       'Lookup audit session',
     );
-    if (session.status === 'approved' || session.status === 'rejected') {
-      throw new ConflictException(`Audit session already ${session.status}; duplicate decision blocked`);
-    }
     resolveLocationAccess(user, session.location_id as string);
 
-    if (user.employeeId) {
-      await db.from('audit_approvals').insert({
-        tenant_id: tid,
-        session_id: sessionId,
-        employee_id: user.employeeId,
-        decision: body.decision,
-        notes: body.notes ?? null,
-      });
-    }
-
-    if (body.decision === 'approved') {
-      const counts = unwrapSupabase(
-        await db.from('audit_counts').select('*').eq('tenant_id', tid).eq('session_id', sessionId),
-        'Fetch session counts',
-      );
-      for (const count of counts) {
-        const { data: bal } = await db
-          .from('stock_balances')
-          .select('quantity')
-          .eq('tenant_id', tid)
-          .eq('location_id', count.location_id)
-          .eq('variant_id', count.variant_id)
-          .maybeSingle();
-        const currentQty = Number(bal?.quantity ?? 0);
-        if (currentQty !== Number(count.expected)) {
-          throw new ConflictException(
-            `Stock changed since count for variant ${count.variant_id}; recount required`,
-          );
-        }
-        const delta = Math.round((Number(count.counted) - currentQty) * 1000) / 1000;
-        if (delta !== 0) {
-          await this.inventoryService.applyMovement({
-            tenantId: tid,
-            locationId: count.location_id as string,
-            variantId: count.variant_id as string,
-            quantityDelta: delta,
-            eventKey: `audit:${sessionId}:${count.id}`,
-            reason: 'audit_adjustment',
-          });
-        }
-        await db.from('audit_counts').update({ status: 'approved' }).eq('id', count.id);
-      }
-    }
-
-    return unwrapSupabase(
+    if (body.decision === 'recount_requested') {
       await db
         .from('audit_sessions')
-        .update({ status: body.decision })
+        .update({ status: 'recount_requested' })
         .eq('tenant_id', tid)
-        .eq('id', sessionId)
-        .select()
-        .single(),
-      'Finalize audit session',
+        .eq('id', sessionId);
+      return { sessionId, decision: 'recount_requested', adjustedCount: 0 };
+    }
+
+    try {
+      validateAuditApprovalDecision({
+        currentStatus: session.status as AuditSessionStatus,
+        countedByEmployeeIds: [],
+        approverEmployeeId: user.employeeId,
+        allowSelfApproval: isCompanyWideRole(user),
+      });
+    } catch (err) {
+      throw new ConflictException(err instanceof Error ? err.message : 'Invalid audit decision');
+    }
+
+    await db.from('audit_approvals').insert({
+      tenant_id: tid,
+      session_id: sessionId,
+      employee_id: user.employeeId,
+      decision: body.decision,
+      notes: body.notes ?? null,
+    });
+
+    if (body.decision === 'rejected') {
+      await db.from('audit_sessions').update({ status: 'rejected' }).eq('tenant_id', tid).eq('id', sessionId);
+      return { sessionId, decision: 'rejected', adjustedCount: 0 };
+    }
+
+    const counts = unwrapSupabase(
+      await db.from('audit_counts').select('*').eq('tenant_id', tid).eq('session_id', sessionId),
+      'Fetch session counts',
     );
+
+    const variances: Array<{ variantId: string; delta: number }> = [];
+    for (const count of counts) {
+      const { data: liveBal } = await db
+        .from('stock_balances')
+        .select('quantity')
+        .eq('tenant_id', tid)
+        .eq('location_id', session.location_id)
+        .eq('variant_id', count.variant_id)
+        .maybeSingle();
+
+      const liveQty = Number(liveBal?.quantity ?? 0);
+      const counted = Number(count.counted);
+      const delta = Math.round((counted - liveQty) * 1000) / 1000;
+      if (delta !== 0) {
+        await this.inventoryService.applyMovement({
+          tenantId: tid,
+          locationId: session.location_id as string,
+          variantId: count.variant_id as string,
+          quantityDelta: delta,
+          eventKey: `audit-approve:${sessionId}:${count.id}`,
+          reason: 'audit_adjustment',
+          allowNegative: false,
+        });
+        variances.push({ variantId: count.variant_id as string, delta });
+      }
+      await db.from('audit_counts').update({ status: 'approved' }).eq('tenant_id', tid).eq('id', count.id);
+    }
+
+    await db.from('audit_sessions').update({ status: 'approved' }).eq('tenant_id', tid).eq('id', sessionId);
+    return { sessionId, decision: 'approved', adjustedCount: variances.length, variances };
   }
 }
 
-@Module({ imports: [InventoryModule], controllers: [StockAuditController] })
+@Module({
+  imports: [InventoryModule],
+  controllers: [StockAuditController],
+})
 export class StockAuditModule {}

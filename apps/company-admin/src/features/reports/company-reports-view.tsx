@@ -34,18 +34,18 @@ export function CompanyReportsView() {
   const { user } = useErp();
 
   const salesQuery = useQuery({
-    queryKey: ['company-sales-report', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['company-sales-report', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<Array<{ total_minor: number; invoices: number }>>('/reports/sales'),
   });
   const stockQuery = useQuery({
-    queryKey: ['company-stock-report', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['company-stock-report', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<Array<{ variant_id: string; quantity: number }>>('/reports/stock'),
   });
   const logsQuery = useQuery({
-    queryKey: ['company-activity-logs', user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['company-activity-logs', user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<ActivityLogsResp>('/activity-logs'),
   });
 

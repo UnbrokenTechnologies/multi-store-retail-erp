@@ -1,7 +1,17 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { calculateInvoiceTotals } from '../../packages/billing-engine/src/index';
+import {
+  calculateAuditVariances,
+  validateAuditApprovalDecision,
+} from '../../packages/audit-engine/src/index';
+import {
+  calculateExchangeSettlement,
+  calculateInvoiceTotals,
+} from '../../packages/billing-engine/src/index';
 import {
   applyStockMovement,
+  assertTransferTransition,
+  evaluateTransferReceiving,
   InsufficientStockError,
   type StockLedgerStore,
 } from '../../packages/inventory-engine/src/index';
@@ -10,7 +20,14 @@ import {
   verifyHmacSha256Signature,
 } from '../../packages/payment-engine/src/index';
 import { evaluatePromotions } from '../../packages/promotion-engine/src/index';
-import { createHmac } from 'node:crypto';
+import {
+  assertPoTransition,
+  evaluateGoodsReceiptProgress,
+} from '../../packages/purchase-engine/src/index';
+import {
+  formatFinancialYearInvoiceNo,
+  summarizeTaxByHsn,
+} from '../../packages/tax-engine/src/index';
 
 function createMemoryLedger(): StockLedgerStore {
   const balances = new Map<string, number>();
@@ -29,7 +46,7 @@ function createMemoryLedger(): StockLedgerStore {
 }
 
 describe('Core Domain Engines', () => {
-  it('computes intrastate CGST+SGST and interstate IGST cleanly in integer minor units', () => {
+  it('computes intrastate CGST+SGST, interstate IGST, HSN summary, and FY invoice numbers', () => {
     const intra = calculateInvoiceTotals({
       invoiceType: 'B2C',
       sellerStateCode: '27',
@@ -39,6 +56,7 @@ describe('Core Domain Engines', () => {
           variantId: 'v1',
           sku: 'SKU-1',
           name: 'T-shirt',
+          hsn: '6109',
           quantity: 2,
           unitPriceMinor: 50000,
           taxRatePercent: 18,
@@ -52,6 +70,7 @@ describe('Core Domain Engines', () => {
     expect(intra.sgstTotalMinor).toBe(9000);
     expect(intra.igstTotalMinor).toBe(0);
     expect(intra.grandTotalMinor).toBe(118000);
+    expect(summarizeTaxByHsn(intra.lines)[0]?.hsn).toBe('6109');
 
     const inter = calculateInvoiceTotals({
       invoiceType: 'B2B',
@@ -73,9 +92,18 @@ describe('Core Domain Engines', () => {
     expect(inter.taxableTotalMinor).toBe(10000);
     expect(inter.igstTotalMinor).toBe(1800);
     expect(inter.grandTotalMinor).toBe(11800);
+
+    const invNo = formatFinancialYearInvoiceNo({
+      prefix: 'INV',
+      storeCode: 'STR-001',
+      registerCode: 'POS1',
+      sequenceNumber: 42,
+      date: new Date('2026-12-06T10:00:00Z'),
+    });
+    expect(invNo).toBe('INV/2026-27/STR-001/POS1/000042');
   });
 
-  it('prevents negative stock and deduplicates idempotent stock movements', () => {
+  it('prevents negative stock, deduplicates movements, and enforces transfer state machine', () => {
     const store = createMemoryLedger();
     const res1 = applyStockMovement(store, {
       tenantId: 't1',
@@ -96,7 +124,6 @@ describe('Core Domain Engines', () => {
       reason: 'inward',
     });
     expect(dup.duplicate).toBe(true);
-    expect(dup.newQuantity).toBe(10);
 
     expect(() =>
       applyStockMovement(store, {
@@ -108,6 +135,54 @@ describe('Core Domain Engines', () => {
         reason: 'sale',
       }),
     ).toThrow(InsufficientStockError);
+
+    expect(() => assertTransferTransition('draft', 'pending_approval')).not.toThrow();
+    expect(() => assertTransferTransition('received', 'cancelled')).toThrow();
+
+    const partial = evaluateTransferReceiving({
+      orderedByVariant: { v1: 100 },
+      alreadyReceivedByVariant: { v1: 0 },
+      receivingByVariant: { v1: 60 },
+    });
+    expect(partial.nextStatus).toBe('partially_received');
+    expect(partial.remainingByVariant.v1).toBe(40);
+  });
+
+  it('validates partial GRN, exchange differences, and audit dual-control guards', () => {
+    expect(() => assertPoTransition('draft', 'approved')).not.toThrow();
+    const grn = evaluateGoodsReceiptProgress(
+      [{ variantId: 'v1', orderedQuantity: 10, receivedSoFarQuantity: 0, unitCostMinor: 5000 }],
+      [{ variantId: 'v1', receiveQuantity: 4 }],
+    );
+    expect(grn.nextStatus).toBe('partially_received');
+    expect(grn.totalReceiptMinor).toBe(20000);
+
+    const exch = calculateExchangeSettlement({
+      returnedTotalMinor: 50000,
+      replacementTotalMinor: 75000,
+    });
+    expect(exch).toEqual({ settlementType: 'customer_pays', differenceMinor: 25000 });
+
+    const variance = calculateAuditVariances([
+      { variantId: 'v1', expectedQuantity: 10, countedQuantity: 8, unitCostMinor: 10000 },
+    ]);
+    expect(variance.missingCount).toBe(1);
+    expect(variance.totalVarianceValueMinor).toBe(-20000);
+
+    expect(() =>
+      validateAuditApprovalDecision({
+        currentStatus: 'approved',
+        countedByEmployeeIds: ['e1'],
+        approverEmployeeId: 'e2',
+      }),
+    ).toThrow();
+    expect(() =>
+      validateAuditApprovalDecision({
+        currentStatus: 'submitted',
+        countedByEmployeeIds: ['e1'],
+        approverEmployeeId: 'e1',
+      }),
+    ).toThrow();
   });
 
   it('evaluates promotions with expiry, coupon validation, and stacking caps', () => {

@@ -1,12 +1,43 @@
 import { BadGatewayException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  assertLocationAccess,
+  assertRegisterAccess,
+  assertSingleCompanyScope,
+} from '@retail-erp/rbac';
 import type { AuthenticatedContext } from '@retail-erp/types';
-import { assertLocationAccess, assertTenantScope } from '@retail-erp/rbac';
 
-export function resolveTenantId(user: AuthenticatedContext, requestedTenantId?: string | null): string {
+const internalTenantMap = new WeakMap<AuthenticatedContext, string>();
+
+export function bindInternalTenant(user: AuthenticatedContext, internalTenantId: string): void {
+  internalTenantMap.set(user, internalTenantId);
+}
+
+/**
+ * Resolves the server-authoritative internal tenant ID for the single company.
+ * Rejects any attempt by a caller to override it with a different tenant ID.
+ */
+export function resolveTenantId(
+  user: AuthenticatedContext,
+  requestedTenantId?: string | null,
+): string {
+  const bound = internalTenantMap.get(user) || process.env.APP_INTERNAL_TENANT_ID?.trim();
+  if (!bound) {
+    throw new ForbiddenException('Single-company internal tenant binding unavailable');
+  }
+  if (requestedTenantId && requestedTenantId !== bound) {
+    throw new ForbiddenException('Multi-tenant switching is disabled in single-company ERP');
+  }
+  return bound;
+}
+
+export function resolveCompanyId(
+  user: AuthenticatedContext,
+  requestedCompanyId?: string | null,
+): string {
   try {
-    return assertTenantScope(user, requestedTenantId);
+    return assertSingleCompanyScope(user, requestedCompanyId);
   } catch (err) {
-    throw new ForbiddenException(err instanceof Error ? err.message : 'Tenant scope denied');
+    throw new ForbiddenException(err instanceof Error ? err.message : 'Company scope denied');
   }
 }
 
@@ -14,7 +45,15 @@ export function resolveLocationAccess(user: AuthenticatedContext, locationId: st
   try {
     assertLocationAccess(user, locationId);
   } catch (err) {
-    throw new ForbiddenException(err instanceof Error ? err.message : 'Location access denied');
+    throw new ForbiddenException(err instanceof Error ? err.message : 'Store/location access denied');
+  }
+}
+
+export function resolveRegisterAccess(user: AuthenticatedContext, registerId: string): void {
+  try {
+    assertRegisterAccess(user, registerId);
+  } catch (err) {
+    throw new ForbiddenException(err instanceof Error ? err.message : 'Billing counter access denied');
   }
 }
 

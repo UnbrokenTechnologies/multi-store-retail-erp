@@ -1,3 +1,5 @@
+import type { StockTransferStatus } from '@retail-erp/types';
+
 export type StockMovementReason =
   | 'opening_balance'
   | 'purchase_receipt'
@@ -6,6 +8,7 @@ export type StockMovementReason =
   | 'outward'
   | 'transfer_out'
   | 'transfer_in'
+  | 'transfer_shortage'
   | 'sale'
   | 'sale_return'
   | 'exchange_return'
@@ -21,6 +24,7 @@ export interface StockBalanceRecord {
   variantId: string;
   quantity: number;
   reservedQuantity?: number;
+  inTransitQuantity?: number;
 }
 
 export interface StockMovementInput {
@@ -62,10 +66,6 @@ export interface StockLedgerStore {
   appendMovement(input: StockMovementInput): void;
 }
 
-/**
- * Pure atomic-compatible inventory movement processor.
- * Enforces idempotency via eventKey and prevents unauthorized negative stock.
- */
 export function applyStockMovement(
   store: StockLedgerStore,
   input: StockMovementInput,
@@ -93,7 +93,6 @@ export function applyStockMovement(
   const reserved = store.getReserved(input.tenantId, input.locationId, input.variantId);
   const available = Math.max(0, previous - reserved);
 
-  // Convert to milli-units to avoid decimal drift on fractional weights/volumes
   const prevMilli = Math.round(previous * 1000);
   const deltaMilli = Math.round(input.quantityDelta * 1000);
   const nextMilli = prevMilli + deltaMilli;
@@ -116,6 +115,69 @@ export function applyStockMovement(
     newQuantity: nextQuantity,
     delta: input.quantityDelta,
     eventKey: input.eventKey,
+  };
+}
+
+const ALLOWED_TRANSFER_TRANSITIONS: Record<StockTransferStatus, StockTransferStatus[]> = {
+  draft: ['pending_approval', 'approved', 'cancelled'],
+  pending_approval: ['approved', 'rejected', 'cancelled'],
+  approved: ['reserved', 'dispatched', 'cancelled'],
+  reserved: ['dispatched', 'cancelled'],
+  dispatched: ['in_transit', 'partially_received', 'received'],
+  in_transit: ['partially_received', 'received'],
+  partially_received: ['partially_received', 'received'],
+  received: [],
+  rejected: [],
+  cancelled: [],
+};
+
+export function assertTransferTransition(
+  from: StockTransferStatus,
+  to: StockTransferStatus,
+): void {
+  if (!ALLOWED_TRANSFER_TRANSITIONS[from]?.includes(to)) {
+    throw new Error(`Invalid stock transfer transition: ${from} -> ${to}`);
+  }
+}
+
+export function evaluateTransferReceiving(params: {
+  orderedByVariant: Record<string, number>;
+  alreadyReceivedByVariant: Record<string, number>;
+  receivingByVariant: Record<string, number>;
+}): {
+  nextStatus: 'partially_received' | 'received';
+  remainingByVariant: Record<string, number>;
+} {
+  const remainingByVariant: Record<string, number> = {};
+  for (const [variantId, qty] of Object.entries(params.receivingByVariant)) {
+    const ordered = params.orderedByVariant[variantId] ?? 0;
+    const prev = params.alreadyReceivedByVariant[variantId] ?? 0;
+    if (ordered <= 0) {
+      throw new Error(`Variant ${variantId} not part of stock transfer`);
+    }
+    if (!Number.isFinite(qty) || qty <= 0) {
+      throw new Error(`Receiving quantity must be positive for ${variantId}`);
+    }
+    if (prev + qty > ordered + 1e-9) {
+      throw new Error(
+        `Cannot receive ${prev + qty} units for ${variantId}; dispatched only ${ordered}`,
+      );
+    }
+  }
+
+  let allComplete = true;
+  for (const [variantId, ordered] of Object.entries(params.orderedByVariant)) {
+    const totalRecv =
+      (params.alreadyReceivedByVariant[variantId] ?? 0) +
+      (params.receivingByVariant[variantId] ?? 0);
+    const rem = Math.max(0, Number((ordered - totalRecv).toFixed(3)));
+    remainingByVariant[variantId] = rem;
+    if (rem > 1e-9) allComplete = false;
+  }
+
+  return {
+    nextStatus: allComplete ? 'received' : 'partially_received',
+    remainingByVariant,
   };
 }
 

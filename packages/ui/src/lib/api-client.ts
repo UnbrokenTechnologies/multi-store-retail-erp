@@ -21,8 +21,6 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const storedToken =
     typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_access_token') : null;
-  const selectedTenantId =
-    typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_selected_tenant_id') : null;
   const authToken = options.token ?? storedToken;
 
   const headers: Record<string, string> = {
@@ -32,9 +30,6 @@ export async function apiFetch<T>(path: string, options: ApiRequestOptions = {})
 
   if (authToken) {
     headers.Authorization = `Bearer ${authToken}`;
-  }
-  if (selectedTenantId && !headers['x-tenant-id']) {
-    headers['x-tenant-id'] = selectedTenantId;
   }
 
   let res: Response;

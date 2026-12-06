@@ -2,7 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const envPath = resolve(process.cwd(), '.env');
-const requiredKeys = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY'];
+const requiredKeys = [
+  'SUPABASE_URL',
+  'SUPABASE_PUBLISHABLE_KEY',
+  'SUPABASE_SECRET_KEY',
+  'APP_COMPANY_ID',
+  'APP_INTERNAL_TENANT_ID',
+];
 
 if (!existsSync(envPath)) {
   console.warn('Warning: .env not found at workspace root. Copy .env.example to .env.');

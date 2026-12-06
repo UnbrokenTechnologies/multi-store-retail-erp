@@ -51,8 +51,8 @@ export function InvoiceHistoryView() {
   const locationQuery = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
 
   const invoicesQuery = useQuery({
-    queryKey: ['pos-invoices', selection.locationId, user?.tenantId],
-    enabled: Boolean(user?.tenantId),
+    queryKey: ['pos-invoices', selection.locationId, user?.companyId],
+    enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<SalesInvoiceRow[]>(`/pos/invoices${locationQuery}`),
   });
 
@@ -63,7 +63,7 @@ export function InvoiceHistoryView() {
     const discTotal = items.reduce((s, i) => s + Number(i.discount_minor), 0);
     const html = buildPrintableInvoiceHtml(
       {
-        companyName: user?.tenantName || 'Retail ERP Store',
+        companyName: user?.companyName || 'Retail ERP Store',
         storeName: `Location ${inv.location_id.slice(0, 8)}`,
         invoiceNo: inv.invoice_no || inv.id.slice(0, 8),
         createdAt: new Date(inv.created_at).toLocaleString(),
@@ -158,11 +158,11 @@ export function InvoiceHistoryView() {
     },
   ];
 
-  if (!user?.tenantId) {
+  if (!user?.companyId) {
     return (
       <Card>
         <CardContent className="p-6 text-sm text-slate-600 dark:text-slate-300">
-          Select an active tenant in the top bar to view sales invoices.
+          Sign in with an authorized store employee account to view sales invoices.
         </CardContent>
       </Card>
     );
@@ -207,7 +207,7 @@ export function InvoiceHistoryView() {
             columns={columns}
             searchPlaceholder="Search invoice number or payment method..."
             emptyTitle="No sales invoices posted yet"
-            emptyDescription="Completed POS bills for this tenant and location will appear here."
+            emptyDescription="Completed POS bills for this store will appear here."
           />
         )}
       </CardContent>

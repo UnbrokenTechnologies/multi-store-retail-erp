@@ -39,7 +39,6 @@ export class SupabaseTokenVerifier {
       };
     }
 
-    // Try JWKS first (asymmetric ES256/RS256 Supabase projects) and fallback to Supabase Auth getUser
     try {
       if (!this.jwks) {
         this.jwks = createRemoteJWKSet(
@@ -73,23 +72,22 @@ export class SupabaseTokenVerifier {
 export function buildAuthenticatedContext(params: {
   userId: string;
   email: string;
-  isPlatformAdmin: boolean;
-  employeeId: string | null;
+  employeeId: string;
   employeeName: string;
-  employeeCode: string | null;
-  tenantId: string | null;
-  tenantName: string | null;
+  employeeCode: string;
+  companyId: string;
+  companyName: string;
   roles: string[];
   permissions: string[];
-  companyIds: string[];
   locationIds: string[];
   storeIds: string[];
   warehouseIds: string[];
+  registerIds: string[];
 }): AuthenticatedContext {
   return {
     ...params,
     allowedApps: resolveAllowedApps({
-      isPlatformAdmin: params.isPlatformAdmin,
+      roles: params.roles,
       permissions: params.permissions,
     }),
   };

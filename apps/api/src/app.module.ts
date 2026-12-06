@@ -17,6 +17,7 @@ import { EmployeesModule } from './modules/employees/employees.module';
 import { ExchangesModule } from './modules/exchanges/exchanges.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { LoyaltyModule } from './modules/loyalty/loyalty.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { PermissionsModule } from './modules/permissions/permissions.module';
 import { ProductsModule } from './modules/products/products.module';
@@ -35,10 +36,9 @@ import { StockInwardModule } from './modules/stock-inward/stock-inward.module';
 import { StockOutwardModule } from './modules/stock-outward/stock-outward.module';
 import { StockTransferModule } from './modules/stock-transfer/stock-transfer.module';
 import { StoresModule } from './modules/stores/stores.module';
-import { SubscriptionsModule } from './modules/subscriptions/subscriptions.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { SynchronizationModule } from './modules/synchronization/synchronization.module';
-import { TenantsModule } from './modules/tenants/tenants.module';
+import { TaxModule } from './modules/tax/tax.module';
 import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
@@ -53,7 +53,6 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     CommonModule,
     HealthModule,
     AuthModule,
-    TenantsModule,
     CompaniesModule,
     StoresModule,
     WarehousesModule,
@@ -72,6 +71,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     StockOutwardModule,
     StockTransferModule,
     BillingModule,
+    TaxModule,
     SalesModule,
     ReturnsModule,
     ExchangesModule,
@@ -81,9 +81,9 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     WebhooksModule,
     RefundsModule,
     ReconciliationModule,
+    LoyaltyModule,
     StockAuditModule,
     ReportsModule,
-    SubscriptionsModule,
     DevicesModule,
     SynchronizationModule,
     SettingsModule,

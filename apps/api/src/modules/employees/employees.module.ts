@@ -10,6 +10,7 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { isCompanyWideRole } from '@retail-erp/rbac';
 import type { AuthenticatedContext } from '@retail-erp/types';
 import { InviteEmployeeSchema } from '@retail-erp/validation';
 import { z } from 'zod';
@@ -29,24 +30,38 @@ export class EmployeesController {
 
   @Get()
   @RequirePermissions('company.employees:view')
-  @ApiOperation({ summary: 'List employees in the active tenant' })
+  @ApiOperation({ summary: 'List company employees with role and store assignments' })
   async list(@CurrentUser() user: AuthenticatedContext) {
     const tid = resolveTenantId(user);
     const db = this.supabaseService.admin;
-    const employees = unwrapSupabase(
-      await db
+    const [empRes, empRolesRes, empLocsRes, rolesRes] = await Promise.all([
+      db
         .from('employees')
         .select('id, employee_code, name, active, created_at, user_id')
         .eq('tenant_id', tid)
         .order('created_at', { ascending: false }),
-      'List employees',
-    );
-    return employees;
+      db.from('employee_roles').select('employee_id, role_id').eq('tenant_id', tid),
+      db.from('employee_locations').select('employee_id, location_id').eq('tenant_id', tid),
+      db.from('roles').select('id, name').eq('tenant_id', tid),
+    ]);
+
+    const employees = unwrapSupabase(empRes, 'List employees');
+    const roleNameById = new Map((rolesRes.data ?? []).map((r) => [r.id as string, r.name as string]));
+
+    return employees.map((e) => ({
+      ...e,
+      roles: (empRolesRes.data ?? [])
+        .filter((er) => er.employee_id === e.id)
+        .map((er) => roleNameById.get(er.role_id as string) ?? 'Unknown'),
+      locationIds: (empLocsRes.data ?? [])
+        .filter((el) => el.employee_id === e.id)
+        .map((el) => el.location_id as string),
+    }));
   }
 
   @Post('invite')
   @RequirePermissions('company.employees:create')
-  @ApiOperation({ summary: 'Invite or create an employee with role and location assignments' })
+  @ApiOperation({ summary: 'Invite or create a company employee (public registration disabled)' })
   async invite(
     @CurrentUser() user: AuthenticatedContext,
     @Body(new ZodValidationPipe(InviteEmployeeSchema)) body: z.infer<typeof InviteEmployeeSchema>,
@@ -54,9 +69,11 @@ export class EmployeesController {
     const tid = resolveTenantId(user);
     const db = this.supabaseService.admin;
 
-    for (const locId of body.locationIds) {
-      if (!user.isPlatformAdmin && !user.locationIds.includes(locId)) {
-        throw new ForbiddenException(`Cannot assign location ${locId} outside your scope`);
+    if (!isCompanyWideRole(user)) {
+      for (const locId of body.locationIds) {
+        if (!user.locationIds.includes(locId)) {
+          throw new ForbiddenException(`Cannot assign store/location ${locId} outside your scope`);
+        }
       }
     }
 
@@ -104,14 +121,16 @@ export class EmployeesController {
           location_id: locationId,
         })),
       ),
-      user.employeeId
-        ? db.from('employee_logs').insert({
-            tenant_id: tid,
-            employee_id: user.employeeId,
-            action: 'employee:invite',
-            details: { targetEmployeeId: employee.id, employeeCode: body.employeeCode },
-          })
-        : Promise.resolve(),
+      db.from('employee_logs').insert({
+        tenant_id: tid,
+        employee_id: user.employeeId,
+        action: 'employee:invite',
+        details: {
+          targetEmployeeId: employee.id,
+          employeeCode: body.employeeCode,
+          designation: body.designation ?? null,
+        },
+      }),
     ]);
 
     return employee;
@@ -119,7 +138,7 @@ export class EmployeesController {
 
   @Patch(':id/status')
   @RequirePermissions('company.employees:edit')
-  @ApiOperation({ summary: 'Activate or deactivate an employee and revoke session access' })
+  @ApiOperation({ summary: 'Activate or deactivate an employee and revoke active sessions' })
   async toggleStatus(
     @CurrentUser() user: AuthenticatedContext,
     @Param('id') id: string,
@@ -141,16 +160,58 @@ export class EmployeesController {
       'Update employee status',
     );
 
-    if (user.employeeId) {
-      await db.from('employee_logs').insert({
-        tenant_id: tid,
-        employee_id: user.employeeId,
-        action: body.active ? 'employee:activate' : 'employee:deactivate',
-        details: { targetEmployeeId: id },
+    await db.from('employee_logs').insert({
+      tenant_id: tid,
+      employee_id: user.employeeId,
+      action: body.active ? 'employee:activate' : 'employee:deactivate',
+      details: { targetEmployeeId: id },
+    });
+
+    return updated;
+  }
+
+  @Post(':id/revoke-sessions')
+  @RequirePermissions('company.employees:edit')
+  @ApiOperation({ summary: 'Revoke all active auth sessions for an employee' })
+  async revokeSessions(@CurrentUser() user: AuthenticatedContext, @Param('id') id: string) {
+    const tid = resolveTenantId(user);
+    const db = this.supabaseService.admin;
+    const emp = unwrapSupabase(
+      await db.from('employees').select('id, user_id').eq('tenant_id', tid).eq('id', id).single(),
+      'Lookup employee',
+    );
+
+    if (emp.user_id) {
+      await db.auth.admin.updateUserById(emp.user_id as string, {
+        ban_duration: '1s',
       });
     }
 
-    return updated;
+    await db.from('employee_logs').insert({
+      tenant_id: tid,
+      employee_id: user.employeeId,
+      action: 'employee:revoke_sessions',
+      details: { targetEmployeeId: id },
+    });
+
+    return { ok: true, employeeId: id };
+  }
+
+  @Get(':id/logs')
+  @RequirePermissions('company.employees:view')
+  @ApiOperation({ summary: 'View employee activity and login history' })
+  async getLogs(@CurrentUser() user: AuthenticatedContext, @Param('id') id: string) {
+    const tid = resolveTenantId(user);
+    return unwrapSupabase(
+      await this.supabaseService.admin
+        .from('employee_logs')
+        .select('*')
+        .eq('tenant_id', tid)
+        .eq('employee_id', id)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      'Employee logs',
+    );
   }
 }
 

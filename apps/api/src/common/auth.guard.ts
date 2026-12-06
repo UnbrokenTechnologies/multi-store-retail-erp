@@ -7,15 +7,18 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { buildAuthenticatedContext } from '@retail-erp/auth';
-import { DEFAULT_ROLE_PERMISSIONS } from '@retail-erp/rbac';
+import { COMPANY_WIDE_ROLES, DEFAULT_ROLE_PERMISSIONS } from '@retail-erp/rbac';
 import { IS_PUBLIC_KEY } from './permissions.decorator';
+import { SingleCompanyService } from './single-company.service';
 import { SupabaseService } from './supabase.service';
+import { bindInternalTenant } from './tenant-db.helper';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly supabaseService: SupabaseService,
+    private readonly singleCompanyService: SingleCompanyService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -51,127 +54,56 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Invalid or expired access token');
     }
 
-    const admin = this.supabaseService.admin;
+    const binding = await this.singleCompanyService.getBinding();
+    const tenantId = binding.internalTenantId;
+    const db = this.supabaseService.admin;
 
-    // Check platform_admins table first
-    const { data: platformAdmin } = await admin
-      .from('platform_admins')
-      .select('user_id')
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    if (platformAdmin) {
-      const requestedTenantHeader = req.headers['x-tenant-id'];
-      const selectedTenantId =
-        typeof requestedTenantHeader === 'string' &&
-        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-          requestedTenantHeader.trim(),
-        )
-          ? requestedTenantHeader.trim()
-          : null;
-
-      let selectedTenantName = 'Platform';
-      let selectedLocationIds: string[] = [];
-      let selectedStoreIds: string[] = [];
-      let selectedWarehouseIds: string[] = [];
-      let selectedCompanyIds: string[] = [];
-
-      if (selectedTenantId) {
-        const [{ data: tRow }, { data: locs }, { data: stRows }, { data: whRows }] = await Promise.all([
-          admin.from('tenants').select('name').eq('id', selectedTenantId).maybeSingle(),
-          admin.from('locations').select('id').eq('tenant_id', selectedTenantId),
-          admin.from('stores').select('id, company_id').eq('tenant_id', selectedTenantId),
-          admin.from('warehouses').select('id, company_id').eq('tenant_id', selectedTenantId),
-        ]);
-        if (tRow) {
-          selectedTenantName = tRow.name as string;
-          selectedLocationIds = (locs ?? []).map((l) => l.id as string);
-          selectedStoreIds = (stRows ?? []).map((s) => s.id as string);
-          selectedWarehouseIds = (whRows ?? []).map((w) => w.id as string);
-          selectedCompanyIds = [
-            ...new Set([
-              ...(stRows ?? []).map((s) => s.company_id as string),
-              ...(whRows ?? []).map((w) => w.company_id as string),
-            ]),
-          ];
-        }
-      }
-
-      req.accessToken = token;
-      req.user = buildAuthenticatedContext({
-        userId,
-        email,
-        isPlatformAdmin: true,
-        employeeId: null,
-        employeeName: email || 'SaaS Super Admin',
-        employeeCode: 'PLATFORM',
-        tenantId: selectedTenantId,
-        tenantName: selectedTenantName,
-        roles: ['SaaS Super Admin'],
-        permissions: [],
-        companyIds: selectedCompanyIds,
-        locationIds: selectedLocationIds,
-        storeIds: selectedStoreIds,
-        warehouseIds: selectedWarehouseIds,
-      });
-      return true;
-    }
-
-    // Resolve active employee membership
-    const { data: employeeRows, error: empErr } = await admin
+    const { data: emp, error: empErr } = await db
       .from('employees')
       .select('id, tenant_id, name, employee_code, active')
+      .eq('tenant_id', tenantId)
       .eq('user_id', userId)
-      .eq('active', true);
+      .eq('active', true)
+      .maybeSingle();
 
     if (empErr) {
       throw new UnauthorizedException('Failed to resolve employee identity');
     }
-    if (!employeeRows || employeeRows.length !== 1) {
-      throw new ForbiddenException('Exactly one active employee membership is required');
+    if (!emp) {
+      throw new ForbiddenException('Active company employee profile required');
     }
 
-    const emp = employeeRows[0];
-    const tenantId = emp.tenant_id as string;
-
-    const [{ data: tenant }, { data: empRoles }, { data: empLocs }] = await Promise.all([
-      admin.from('tenants').select('name').eq('id', tenantId).maybeSingle(),
-      admin
-        .from('employee_roles')
-        .select('role_id')
-        .eq('tenant_id', tenantId)
-        .eq('employee_id', emp.id),
-      admin
-        .from('employee_locations')
-        .select('location_id')
-        .eq('tenant_id', tenantId)
-        .eq('employee_id', emp.id),
+    const [{ data: empRoles }, { data: empLocs }] = await Promise.all([
+      db.from('employee_roles').select('role_id').eq('tenant_id', tenantId).eq('employee_id', emp.id),
+      db.from('employee_locations').select('location_id').eq('tenant_id', tenantId).eq('employee_id', emp.id),
     ]);
 
     const roleIds = (empRoles ?? []).map((r) => r.role_id as string);
-    const locationIds = (empLocs ?? []).map((l) => l.location_id as string);
+    let locationIds = (empLocs ?? []).map((l) => l.location_id as string);
 
     let roleNames: string[] = [];
     let permissionCodes: string[] = [];
 
     if (roleIds.length > 0) {
       const [{ data: roles }, { data: rolePerms }] = await Promise.all([
-        admin.from('roles').select('id, name').eq('tenant_id', tenantId).in('id', roleIds),
-        admin
-          .from('role_permissions')
-          .select('permission_id')
-          .eq('tenant_id', tenantId)
-          .in('role_id', roleIds),
+        db.from('roles').select('id, name').eq('tenant_id', tenantId).in('id', roleIds),
+        db.from('role_permissions').select('permission_id').eq('tenant_id', tenantId).in('role_id', roleIds),
       ]);
       roleNames = (roles ?? []).map((r) => r.name as string);
       const permIds = (rolePerms ?? []).map((rp) => rp.permission_id as string);
       if (permIds.length > 0) {
-        const { data: perms } = await admin
+        const { data: perms } = await db
           .from('permissions')
           .select('code')
           .eq('tenant_id', tenantId)
           .in('id', permIds);
-        permissionCodes = [...new Set((perms ?? []).map((p) => p.code as string))];
+        permissionCodes = [
+          ...new Set(
+            (perms ?? [])
+              .map((p) => p.code as string)
+              .filter((code) => !code.startsWith('platform.') && !code.startsWith('reports.saas')),
+          ),
+        ];
       }
     }
 
@@ -183,51 +115,56 @@ export class JwtAuthGuard implements CanActivate {
       permissionCodes = [...new Set([...permissionCodes, ...defaultPermissionCodes])];
     }
 
+    const isCompanyWide = roleNames.some((r) => COMPANY_WIDE_ROLES.has(r));
+    if (isCompanyWide) {
+      const { data: allLocs } = await db.from('locations').select('id').eq('tenant_id', tenantId);
+      locationIds = [...new Set([...locationIds, ...(allLocs ?? []).map((l) => l.id as string)])];
+    }
+
     let storeIds: string[] = [];
     let warehouseIds: string[] = [];
-    let companyIds: string[] = [];
+    let registerIds: string[] = [];
 
     if (locationIds.length > 0) {
-      const [{ data: stores }, { data: warehouses }] = await Promise.all([
-        admin
+      const [{ data: stores }, { data: warehouses }, { data: registers }] = await Promise.all([
+        db
           .from('stores')
-          .select('id, company_id')
+          .select('id')
           .eq('tenant_id', tenantId)
+          .eq('company_id', binding.companyId)
           .in('location_id', locationIds),
-        admin
+        db
           .from('warehouses')
-          .select('id, company_id')
+          .select('id')
           .eq('tenant_id', tenantId)
+          .eq('company_id', binding.companyId)
           .in('location_id', locationIds),
+        db.from('registers').select('id').eq('tenant_id', tenantId).in('location_id', locationIds),
       ]);
       storeIds = (stores ?? []).map((s) => s.id as string);
       warehouseIds = (warehouses ?? []).map((w) => w.id as string);
-      companyIds = [
-        ...new Set([
-          ...(stores ?? []).map((s) => s.company_id as string),
-          ...(warehouses ?? []).map((w) => w.company_id as string),
-        ]),
-      ];
+      registerIds = (registers ?? []).map((r) => r.id as string);
     }
 
-    req.accessToken = token;
-    req.user = buildAuthenticatedContext({
+    const authCtx = buildAuthenticatedContext({
       userId,
       email,
-      isPlatformAdmin: false,
       employeeId: emp.id as string,
       employeeName: emp.name as string,
       employeeCode: emp.employee_code as string,
-      tenantId,
-      tenantName: (tenant?.name as string) ?? null,
+      companyId: binding.companyId,
+      companyName: binding.companyName,
       roles: roleNames,
       permissions: permissionCodes,
-      companyIds,
       locationIds,
       storeIds,
       warehouseIds,
+      registerIds,
     });
 
+    bindInternalTenant(authCtx, tenantId);
+    req.accessToken = token;
+    req.user = authCtx;
     return true;
   }
 }

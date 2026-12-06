@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Module, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedContext } from '@retail-erp/types';
 import { calculateInvoiceTotals } from '@retail-erp/billing-engine';
+import type { AuthenticatedContext } from '@retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';
@@ -19,6 +19,12 @@ const OpenCashSessionSchema = z.object({
   openingMinor: z.number().int().min(0),
 });
 
+const CashMovementSchema = z.object({
+  sessionId: z.string().uuid(),
+  deltaMinor: z.number().int().refine((v) => v !== 0, 'deltaMinor cannot be zero'),
+  reason: z.string().min(2).max(200),
+});
+
 const CloseCashSessionSchema = z.object({
   sessionId: z.string().uuid(),
   countedMinor: z.number().int().min(0),
@@ -32,13 +38,13 @@ export class BillingController {
 
   @Get('catalog')
   @RequirePermissions('pos.billing:view')
-  @ApiOperation({ summary: 'Get POS product catalog with barcodes, tax rates, and location stock' })
+  @ApiOperation({ summary: 'Get POS product catalog with store-specific availability, pricing, barcodes, and stock' })
   async catalog(@CurrentUser() user: AuthenticatedContext, @Query('locationId') locationId: string) {
     const tid = resolveTenantId(user);
     if (locationId) resolveLocationAccess(user, locationId);
     const db = this.supabaseService.admin;
 
-    const [variantsRes, stockRes, barcodesRes] = await Promise.all([
+    const [variantsRes, stockRes, barcodesRes, overrideRes] = await Promise.all([
       db
         .from('product_variants')
         .select('id, product_id, sku, selling_price, attributes, products(id, name, hsn, active, categories(name), tax_rates(rate))')
@@ -47,40 +53,52 @@ export class BillingController {
         ? db.from('stock_balances').select('variant_id, quantity').eq('tenant_id', tid).eq('location_id', locationId)
         : Promise.resolve({ data: [], error: null }),
       db.from('barcodes').select('variant_id, barcode').eq('tenant_id', tid),
+      locationId
+        ? db.from('settings').select('value').eq('tenant_id', tid).eq('key', `store.overrides.${locationId}`).maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
     ]);
 
     const variants = unwrapSupabase(variantsRes, 'POS catalog variants');
-    const stockMap = new Map(
-      (stockRes.data ?? []).map((s) => [s.variant_id as string, Number(s.quantity)]),
-    );
-    const barcodeMap = new Map(
-      (barcodesRes.data ?? []).map((b) => [b.variant_id as string, b.barcode as string]),
-    );
+    const stockMap = new Map((stockRes.data ?? []).map((s) => [s.variant_id as string, Number(s.quantity)]));
+    const barcodeMap = new Map((barcodesRes.data ?? []).map((b) => [b.variant_id as string, b.barcode as string]));
+    const overrides = (overrideRes.data?.value ?? {}) as Record<
+      string,
+      { available?: boolean; sellingPriceMinor?: number | null }
+    >;
 
-    return variants.map((v) => {
-      const prod = v.products as unknown as {
-        id?: string;
-        name?: string;
-        hsn?: string | null;
-        active?: boolean;
-        categories?: { name?: string } | null;
-        tax_rates?: { rate?: number } | null;
-      } | null;
-      const attrs = (v.attributes ?? {}) as Record<string, unknown>;
-      return {
-        variantId: v.id,
-        productId: v.product_id,
-        sku: v.sku,
-        barcode: barcodeMap.get(v.id as string) ?? null,
-        name: prod?.name ?? v.sku,
-        categoryName: prod?.categories?.name ?? 'General',
-        hsn: prod?.hsn ?? null,
-        sellingPriceMinor: Math.round(Number(v.selling_price) * 100),
-        taxRatePercent: Number(prod?.tax_rates?.rate ?? 0),
-        taxInclusive: attrs.taxInclusive !== false,
-        availableStock: stockMap.get(v.id as string) ?? 0,
-      };
-    });
+    return variants
+      .filter((v) => {
+        const prod = v.products as unknown as { active?: boolean } | null;
+        if (prod?.active === false) return false;
+        const ov = overrides[v.id as string];
+        if (ov && ov.available === false) return false;
+        return true;
+      })
+      .map((v) => {
+        const prod = v.products as unknown as {
+          id?: string;
+          name?: string;
+          hsn?: string | null;
+          active?: boolean;
+          categories?: { name?: string } | null;
+          tax_rates?: { rate?: number } | null;
+        } | null;
+        const attrs = (v.attributes ?? {}) as Record<string, unknown>;
+        const ov = overrides[v.id as string];
+        return {
+          variantId: v.id,
+          productId: v.product_id,
+          sku: v.sku,
+          barcode: barcodeMap.get(v.id as string) ?? null,
+          name: prod?.name ?? v.sku,
+          categoryName: prod?.categories?.name ?? 'General',
+          hsn: prod?.hsn ?? null,
+          sellingPriceMinor: ov?.sellingPriceMinor ?? Math.round(Number(v.selling_price) * 100),
+          taxRatePercent: Number(prod?.tax_rates?.rate ?? 0),
+          taxInclusive: attrs.taxInclusive !== false,
+          availableStock: stockMap.get(v.id as string) ?? 0,
+        };
+      });
   }
 
   @Post('preview')
@@ -126,6 +144,22 @@ export class BillingController {
     );
   }
 
+  @Get('cash-sessions')
+  @RequirePermissions('pos.cash_register:view')
+  @ApiOperation({ summary: 'List cash register sessions and day closings' })
+  async listCashSessions(@CurrentUser() user: AuthenticatedContext) {
+    const tid = resolveTenantId(user);
+    return unwrapSupabase(
+      await this.supabaseService.admin
+        .from('cash_sessions')
+        .select('*, cash_movements(*), day_closings(*)')
+        .eq('tenant_id', tid)
+        .order('created_at', { ascending: false })
+        .limit(50),
+      'List cash sessions',
+    );
+  }
+
   @Post('cash-sessions/open')
   @RequirePermissions('pos.cash_register:create')
   @ApiOperation({ summary: 'Open cashier register shift with opening cash float' })
@@ -134,7 +168,6 @@ export class BillingController {
     @Body(new ZodValidationPipe(OpenCashSessionSchema)) body: z.infer<typeof OpenCashSessionSchema>,
   ) {
     const tid = resolveTenantId(user);
-    if (!user.employeeId) throw new Error('Employee context required to open cash session');
     return unwrapSupabase(
       await this.supabaseService.admin
         .from('cash_sessions')
@@ -147,6 +180,29 @@ export class BillingController {
         .select()
         .single(),
       'Open cash session',
+    );
+  }
+
+  @Post('cash-sessions/movement')
+  @RequirePermissions('pos.cash_register:create')
+  @ApiOperation({ summary: 'Record cash deposit or withdrawal in an open shift' })
+  async cashMovement(
+    @CurrentUser() user: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CashMovementSchema)) body: z.infer<typeof CashMovementSchema>,
+  ) {
+    const tid = resolveTenantId(user);
+    return unwrapSupabase(
+      await this.supabaseService.admin
+        .from('cash_movements')
+        .insert({
+          tenant_id: tid,
+          session_id: body.sessionId,
+          delta_minor: body.deltaMinor,
+          reason: body.reason,
+        })
+        .select()
+        .single(),
+      'Record cash movement',
     );
   }
 

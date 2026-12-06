@@ -1,5 +1,6 @@
-import { ConflictException, Injectable, Module, Controller, Get, Post, Body, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Injectable, Module, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { isCompanyWideRole } from '@retail-erp/rbac';
 import type { AuthenticatedContext } from '@retail-erp/types';
 import { StockMovementRequestSchema } from '@retail-erp/validation';
 import { z } from 'zod';
@@ -24,7 +25,6 @@ export class InventoryService {
   }) {
     const db = this.supabaseService.admin;
 
-    // Idempotency check
     const { data: existingEvent } = await db
       .from('stock_movements')
       .select('id')
@@ -94,17 +94,17 @@ export class InventoryController {
 
   @Get('balances')
   @RequirePermissions('inventory.stock:view', 'pos.billing:view')
-  @ApiOperation({ summary: 'Get stock balances scoped by tenant and authorized location' })
+  @ApiOperation({ summary: 'Get stock balances scoped by authorized store/location' })
   async balances(@CurrentUser() user: AuthenticatedContext, @Query('locationId') locationId?: string) {
     const tid = resolveTenantId(user);
     let q = this.supabaseService.admin
       .from('stock_balances')
-      .select('location_id, variant_id, quantity, product_variants(sku, selling_price, products(name, hsn))')
+      .select('location_id, variant_id, quantity, product_variants(sku, selling_price, products(name, hsn)), locations(name, kind)')
       .eq('tenant_id', tid);
     if (locationId) {
       resolveLocationAccess(user, locationId);
       q = q.eq('location_id', locationId);
-    } else if (!user.isPlatformAdmin && user.locationIds.length > 0) {
+    } else if (!isCompanyWideRole(user) && user.locationIds.length > 0) {
       q = q.in('location_id', user.locationIds);
     }
     return unwrapSupabase(await q, 'List stock balances');
@@ -112,7 +112,7 @@ export class InventoryController {
 
   @Get('movements')
   @RequirePermissions('inventory.stock:view', 'reports.inventory:view')
-  @ApiOperation({ summary: 'Get auditable stock movement ledger' })
+  @ApiOperation({ summary: 'Get immutable stock movement ledger' })
   async movements(@CurrentUser() user: AuthenticatedContext, @Query('locationId') locationId?: string) {
     const tid = resolveTenantId(user);
     let q = this.supabaseService.admin
@@ -129,7 +129,7 @@ export class InventoryController {
   }
 
   @Post('movements')
-  @RequirePermissions('inventory.stock:create', 'inventory.adjustments:create')
+  @RequirePermissions('inventory.stock:create', 'inventory.adjustments:create', 'inventory.stock:adjust_stock')
   @ApiOperation({ summary: 'Post idempotent inward, outward, adjustment, or transfer stock movement' })
   async postMovement(
     @CurrentUser() user: AuthenticatedContext,
@@ -166,13 +166,13 @@ export class InventoryController {
         });
         results.push(destRes);
       } else {
-        const delta = body.kind === 'outward' ? -item.quantity : item.quantity;
+        const sign = body.kind === 'outward' ? -1 : 1;
         results.push(
           await this.inventoryService.applyMovement({
             tenantId: tid,
             locationId: body.locationId,
             variantId: item.variantId,
-            quantityDelta: delta,
+            quantityDelta: sign * item.quantity,
             eventKey: `${body.idempotencyKey}:${idx}`,
             reason: `${body.kind}:${body.reason}`,
           }),
