@@ -5,6 +5,7 @@ import { BarChart3, CheckSquare, ClipboardCheck, ScanBarcode } from 'lucide-reac
 import { ErpShell, LoadingSkeleton, LoginScreen, useErp, type NavItem } from '@retail-erp/ui';
 import { AuditSessionsView } from '../features/audit/audit-sessions-view';
 import { AuditCountingView } from '../features/audit/audit-counting-view';
+import { AuditApprovalsView } from '../features/audit/audit-approvals-view';
 import { AuditReportsView } from '../features/audit/audit-reports-view';
 
 const NAV_ITEMS: NavItem[] = [
@@ -37,7 +38,8 @@ export function StockAuditWorkspace() {
       breadcrumbs={[activeNav]}
     >
       {activeNav === 'sessions' && <AuditSessionsView />}
-      {(activeNav === 'counting' || activeNav === 'approvals') && <AuditCountingView />}
+      {activeNav === 'counting' && <AuditCountingView />}
+      {activeNav === 'approvals' && <AuditApprovalsView />}
       {activeNav === 'reports' && <AuditReportsView />}
     </ErpShell>
   );

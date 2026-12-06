@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { ErpShell, LoadingSkeleton, LoginScreen, useErp, type NavItem } from '@retail-erp/ui';
 import { CompanyDashboardView } from '../features/dashboard/company-dashboard-view';
-import { PermissionMatrixView } from '../features/rbac/permission-matrix-view';
 import { CompanyProfileView } from '../features/company/company-profile-view';
+import { StoresCountersView } from '../features/stores/stores-counters-view';
+import { WarehousesView } from '../features/warehouses/warehouses-view';
 import { EmployeesView } from '../features/employees/employees-view';
+import { PermissionMatrixView } from '../features/rbac/permission-matrix-view';
 import { PaymentSettingsView } from '../features/payments/payment-settings-view';
 import { CompanyReportsView } from '../features/reports/company-reports-view';
 
@@ -53,9 +55,9 @@ export function CompanyAdminWorkspace() {
       breadcrumbs={[activeNav]}
     >
       {activeNav === 'dashboard' && <CompanyDashboardView />}
-      {(activeNav === 'company' || activeNav === 'stores' || activeNav === 'warehouses') && (
-        <CompanyProfileView />
-      )}
+      {activeNav === 'company' && <CompanyProfileView />}
+      {activeNav === 'stores' && <StoresCountersView />}
+      {activeNav === 'warehouses' && <WarehousesView />}
       {activeNav === 'employees' && <EmployeesView />}
       {activeNav === 'rbac' && <PermissionMatrixView />}
       {activeNav === 'payments' && <PaymentSettingsView />}
