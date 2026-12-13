@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toCsv } from '@retail-erp/report-engine';
-import { generateIdempotencyKey } from '@retail-erp/utils';
+import { toCsv } from '@multi-store-retail-erp/report-engine';
+import { generateIdempotencyKey } from '@multi-store-retail-erp/utils';
 import {
   apiFetch,
   Button,
@@ -16,7 +16,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useCatalog } from '../../hooks/use-catalog';
 import { postStockMovement } from '../../services/back-office.service';
@@ -101,8 +101,9 @@ export function StockLedgerView() {
           <CardTitle>Post Atomic Stock Movement</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleMove} className="grid grid-cols-1 md:grid-cols-6 gap-2">
+          <form onSubmit={handleMove} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
             <Select
+              label="Product / Variant"
               aria-label="Product variant"
               value={variantId || catalogQuery.data?.[0]?.variantId || ''}
               onChange={(e) => setVariantId(e.target.value)}
@@ -114,6 +115,7 @@ export function StockLedgerView() {
               ))}
             </Select>
             <Select
+              label="Movement Type"
               aria-label="Movement kind"
               value={kind}
               onChange={(e) => setKind(e.target.value as 'inward' | 'outward' | 'transfer')}
@@ -124,6 +126,7 @@ export function StockLedgerView() {
             </Select>
             {kind === 'transfer' ? (
               <Select
+                label="Destination Store"
                 aria-label="Destination location"
                 value={destinationLocationId}
                 onChange={(e) => setDestinationLocationId(e.target.value)}
@@ -136,9 +139,10 @@ export function StockLedgerView() {
                 ))}
               </Select>
             ) : (
-              <Input placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Input label="Movement Reason" placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
             )}
             <Input
+              label="Quantity"
               required
               type="number"
               min="0.001"

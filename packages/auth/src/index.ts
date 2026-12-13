@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { resolveAllowedApps } from '@retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { resolveAllowedApps } from '@multi-store-retail-erp/rbac';
 
 export interface VerifiedJwtClaims {
   sub: string;
@@ -9,8 +10,15 @@ export interface VerifiedJwtClaims {
   exp?: number;
 }
 
+interface CachedClaimsEntry {
+  claims: VerifiedJwtClaims;
+  expiresAtMs: number;
+}
+
 export class SupabaseTokenVerifier {
   private jwks: unknown = null;
+  private readonly verifiedCache = new Map<string, CachedClaimsEntry>();
+  private readonly inFlight = new Map<string, Promise<VerifiedJwtClaims>>();
 
   constructor(
     private readonly supabaseUrl: string,
@@ -18,11 +26,61 @@ export class SupabaseTokenVerifier {
     private readonly supabaseAdmin?: SupabaseClient,
   ) {}
 
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  invalidateToken(token?: string): void {
+    if (!token) return;
+    this.verifiedCache.delete(this.hashToken(token));
+  }
+
+  clearCache(): void {
+    this.verifiedCache.clear();
+  }
+
   async verifyAccessToken(token: string): Promise<VerifiedJwtClaims> {
     if (!token || token.split('.').length !== 3) {
       throw new Error('Malformed bearer token');
     }
 
+    const cacheKey = this.hashToken(token);
+    const now = Date.now();
+    const cached = this.verifiedCache.get(cacheKey);
+    if (cached && cached.expiresAtMs > now) {
+      return cached.claims;
+    }
+    if (cached) {
+      this.verifiedCache.delete(cacheKey);
+    }
+
+    const pending = this.inFlight.get(cacheKey);
+    if (pending) {
+      return pending;
+    }
+
+    const work = this.verifyUncached(token)
+      .then((claims) => {
+        const tokenExpMs = claims.exp ? claims.exp * 1000 : now + 60_000;
+        const expiresAtMs = Math.min(tokenExpMs, now + 60_000);
+        if (expiresAtMs > Date.now()) {
+          if (this.verifiedCache.size >= 2000) {
+            const firstKey = this.verifiedCache.keys().next().value;
+            if (firstKey) this.verifiedCache.delete(firstKey);
+          }
+          this.verifiedCache.set(cacheKey, { claims, expiresAtMs });
+        }
+        return claims;
+      })
+      .finally(() => {
+        this.inFlight.delete(cacheKey);
+      });
+
+    this.inFlight.set(cacheKey, work);
+    return work;
+  }
+
+  private async verifyUncached(token: string): Promise<VerifiedJwtClaims> {
     const { createRemoteJWKSet, jwtVerify } = await import('jose');
 
     if (this.jwtSecret) {

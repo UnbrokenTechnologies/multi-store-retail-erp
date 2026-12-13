@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/validation",
+  "name": "@multi-store-retail-erp/validation",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -19,8 +19,8 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@retail-erp/types": "*",
-    "@retail-erp/utils": "*",
+    "@multi-store-retail-erp/types": "*",
+    "@multi-store-retail-erp/utils": "*",
     "zod": "^3.25.0"
   },
   "devDependencies": {

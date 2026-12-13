@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, Button, Card, CardContent, CardHeader, CardTitle, DataTable, Input, LoadingSkeleton, useErp } from '@retail-erp/ui';
+import { apiFetch, Button, Card, CardContent, CardHeader, CardTitle, DataTable, Input, LoadingSkeleton, useErp } from '@multi-store-retail-erp/ui';
 import type { ColumnDef } from '@tanstack/react-table';
 
 interface SupplierRow {
@@ -56,11 +56,11 @@ export function SuppliersView() {
           <CardTitle>Add Supplier</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-5 gap-2">
-            <Input required placeholder="Supplier Name" value={name} onChange={(e) => setName(e.target.value)} />
-            <Input placeholder="GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
-            <Input placeholder="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <Input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+            <Input label="Supplier Name" required placeholder="e.g. Apex Distributors" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input label="GSTIN" placeholder="15-char GSTIN" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} />
+            <Input label="Phone" placeholder="Contact phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input label="Email" type="email" placeholder="billing@supplier.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             <Button type="submit">Create Supplier</Button>
           </form>
         </CardContent>

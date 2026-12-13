@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Award,
   Barcode,
   CreditCard,
   Minus,
@@ -12,26 +13,47 @@ import {
   RefreshCw,
   ShoppingCart,
   Trash2,
+  UserPlus,
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { calculateInvoiceTotals } from '@retail-erp/billing-engine';
-import { formatInrFromMinor, generateIdempotencyKey } from '@retail-erp/utils';
-import { assertOfflinePaymentAllowed } from '@retail-erp/sync-engine';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, useErp } from '@retail-erp/ui';
+import { calculateInvoiceTotals } from '@multi-store-retail-erp/billing-engine';
+import type { ReceiptPrintPayload } from '@multi-store-retail-erp/hardware';
+import { evaluateMembershipDiscount } from '@multi-store-retail-erp/promotion-engine';
+import {
+  formatInrFromMinor,
+  generateIdempotencyKey,
+  multiplyQuantityMinor,
+  normalizePhoneKey,
+} from '@multi-store-retail-erp/utils';
+import { assertOfflinePaymentAllowed } from '@multi-store-retail-erp/sync-engine';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, useErp } from '@multi-store-retail-erp/ui';
 import { usePosCart } from '../../hooks/use-pos-cart';
-import { fetchPosCatalog, holdPosBill, submitPosInvoice } from '../../services/pos.service';
+import { formatCompanyFullAddress, openPrintableInvoiceWindow } from '../../lib/print-invoice';
+import {
+  createPosCustomer,
+  fetchMembershipPlans,
+  fetchPosCatalog,
+  fetchPosCompanyBranding,
+  fetchPosCustomers,
+  fetchPosStores,
+  holdPosBill,
+  renewCustomerMembership,
+  submitPosInvoice,
+} from '../../services/pos.service';
 import {
   cacheCatalogItems,
   enqueueOfflineEvent,
   listOfflineEvents,
   readCachedCatalog,
 } from '../../lib/indexeddb-offline';
+import { setDesktopBillingActive } from '../../lib/desktop-bridge';
 import type { PosCatalogProduct } from '../../types/pos';
-import type { PaymentMethod, PaymentProviderCode } from '@retail-erp/types';
+import type { PaymentMethod, PaymentProviderCode } from '@multi-store-retail-erp/types';
 
 export function BillingPanel() {
-  const { selection, pushToast } = useErp();
+  const { selection, user, pushToast } = useErp();
+  const qc = useQueryClient();
   const locationId = selection.locationId || '';
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
@@ -40,6 +62,10 @@ export function BillingPanel() {
   const [online, setOnline] = useState(true);
   const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [showQuickCustomer, setShowQuickCustomer] = useState(false);
+  const [quickCustName, setQuickCustName] = useState('');
+  const [quickCustPhone, setQuickCustPhone] = useState('');
+  const [lastPostedPayload, setLastPostedPayload] = useState<ReceiptPrintPayload | null>(null);
 
   const {
     items,
@@ -48,14 +74,19 @@ export function BillingPanel() {
     invoiceType,
     placeOfSupply,
     cartDiscountMinor,
+    applyMembershipDiscount,
+    enrollMembershipPlanId,
     paperFormat,
     tenders,
     addItem,
     updateQty,
     removeItem,
+    setCustomer,
     setInvoiceType,
     setPlaceOfSupply,
     setCartDiscountMinor,
+    setApplyMembershipDiscount,
+    setEnrollMembershipPlanId,
     setPaperFormat,
     setTenders,
     clearCart,
@@ -78,6 +109,7 @@ export function BillingPanel() {
     void listOfflineEvents().then((ev) =>
       setPendingOfflineCount(ev.filter((e) => e.status !== 'synced').length),
     );
+    void setDesktopBillingActive(items.length > 0);
   }, [items.length]);
 
   const catalogQuery = useQuery({
@@ -93,6 +125,39 @@ export function BillingPanel() {
       }
     },
   });
+  const customersQuery = useQuery({
+    queryKey: ['pos-customers'],
+    queryFn: fetchPosCustomers,
+  });
+  const plansQuery = useQuery({
+    queryKey: ['pos-membership-plans'],
+    queryFn: fetchMembershipPlans,
+  });
+  const brandingQuery = useQuery({
+    queryKey: ['pos-company-branding'],
+    queryFn: fetchPosCompanyBranding,
+  });
+  const storesQuery = useQuery({
+    queryKey: ['pos-stores'],
+    queryFn: fetchPosStores,
+  });
+  const activeStore = useMemo(
+    () => (storesQuery.data ?? []).find((s) => s.location_id === locationId) ?? null,
+    [locationId, storesQuery.data],
+  );
+
+  const customers = customersQuery.data ?? [];
+  const quickPhoneKey = normalizePhoneKey(quickCustPhone);
+  const quickDuplicateCustomer = quickPhoneKey
+    ? customers.find((c) => normalizePhoneKey(c.details?.phone) === quickPhoneKey)
+    : undefined;
+  const membershipPlans = (plansQuery.data ?? []).filter((p) => p.active);
+  const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
+  const selectedMembership = selectedCustomer?.membership ?? null;
+  const enrolledPlan = enrollMembershipPlanId
+    ? membershipPlans.find((p) => p.id === enrollMembershipPlanId) ?? null
+    : null;
+  const membershipFeeMinor = enrolledPlan?.feeMinor ?? 0;
 
   const catalog = catalogQuery.data ?? [];
   const categories = useMemo(
@@ -109,10 +174,33 @@ export function BillingPanel() {
       return (
         p.name.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
-        (p.barcode ?? '').toLowerCase().includes(q)
+        (p.barcode ?? '').toLowerCase().includes(q) ||
+        (p.brandName ?? '').toLowerCase().includes(q)
       );
     });
   }, [catalog, categoryFilter, search]);
+
+  const preMembershipSubtotalMinor = useMemo(
+    () =>
+      items.reduce((sum, i) => {
+        const gross = multiplyQuantityMinor(i.quantity, i.overridePriceMinor ?? i.sellingPriceMinor);
+        return sum + Math.max(0, gross - i.manualDiscountMinor);
+      }, 0),
+    [items],
+  );
+
+  const membershipEvaluation = useMemo(() => {
+    if (!customerId || !selectedMembership || !applyMembershipDiscount || enrollMembershipPlanId) {
+      return { eligible: false, discountMinor: 0, discountPercent: 0 };
+    }
+    return evaluateMembershipDiscount({
+      membership: selectedMembership,
+      cartSubtotalMinor: preMembershipSubtotalMinor,
+      enrollingInThisCheckout: Boolean(enrollMembershipPlanId),
+    });
+  }, [applyMembershipDiscount, customerId, enrollMembershipPlanId, preMembershipSubtotalMinor, selectedMembership]);
+
+  const membershipDiscountMinor = membershipEvaluation.eligible ? membershipEvaluation.discountMinor : 0;
 
   const invoiceTotals = useMemo(() => {
     if (items.length === 0) return null;
@@ -120,7 +208,7 @@ export function BillingPanel() {
       invoiceType,
       sellerStateCode: '27',
       placeOfSupplyStateCode: placeOfSupply,
-      cartDiscountMinor,
+      cartDiscountMinor: cartDiscountMinor + membershipDiscountMinor,
       enableRoundOff: true,
       lines: items.map((i) => ({
         variantId: i.variantId,
@@ -134,11 +222,33 @@ export function BillingPanel() {
         discountMinor: i.manualDiscountMinor,
       })),
     });
-  }, [cartDiscountMinor, invoiceType, items, placeOfSupply]);
+  }, [cartDiscountMinor, invoiceType, items, membershipDiscountMinor, placeOfSupply]);
 
-  const grandTotalMinor = invoiceTotals?.grandTotalMinor ?? 0;
+  const grandTotalMinor = (invoiceTotals?.grandTotalMinor ?? 0) + membershipFeeMinor;
   const paidMinor = tenders.reduce((sum, t) => sum + t.amountMinor, 0);
   const remainingMinor = Math.max(0, grandTotalMinor - paidMinor);
+
+  function tryAddProduct(product: PosCatalogProduct, qty = 1): boolean {
+    if (product.availableStock <= 0) {
+      pushToast({
+        title: 'Out of stock (Qty 0)',
+        description: `${product.name} has 0 available stock and cannot be added to Active Cart.`,
+        variant: 'error',
+      });
+      return false;
+    }
+    const existing = items.find((i) => i.variantId === product.variantId);
+    if (existing && existing.quantity + qty > product.availableStock) {
+      pushToast({
+        title: 'Available stock limit reached',
+        description: `Only ${product.availableStock} unit(s) of ${product.name} available in stock.`,
+        variant: 'warning',
+      });
+      return false;
+    }
+    addItem(product, qty);
+    return true;
+  }
 
   function handleBarcodeScan(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== 'Enter') return;
@@ -148,11 +258,104 @@ export function BillingPanel() {
       (p) => p.sku.toLowerCase() === q || (p.barcode ?? '').toLowerCase() === q,
     );
     if (match) {
-      addItem(match, 1);
+      tryAddProduct(match, 1);
       setSearch('');
       barcodeInputRef.current?.focus();
     } else {
       pushToast({ title: 'Item not found', description: `No SKU/barcode matching "${search}"`, variant: 'warning' });
+    }
+  }
+
+  function buildReceiptPayload(invoiceNo: string, copyLabel: string): ReceiptPrintPayload | null {
+    if (!invoiceTotals || items.length === 0) return null;
+    const branding = brandingQuery.data;
+    const lineLookup = new Map(invoiceTotals.lines.map((l) => [l.variantId, l]));
+    const receiptItems: ReceiptPrintPayload['items'] = items.map((i) => {
+      const calcLine = lineLookup.get(i.variantId);
+      const unitMinor = i.overridePriceMinor ?? i.sellingPriceMinor;
+      return {
+        name: i.name,
+        brandName: i.brandName ?? undefined,
+        sku: i.sku,
+        hsn: i.hsn ?? undefined,
+        size: i.size ?? undefined,
+        qty: i.quantity,
+        unitPriceMajor: formatInrFromMinor(unitMinor),
+        discountMajor: formatInrFromMinor(calcLine?.discountMinor ?? i.manualDiscountMinor),
+        taxMajor: formatInrFromMinor(calcLine?.gst.totalTaxMinor ?? 0),
+        lineTotalMajor: formatInrFromMinor(calcLine?.lineTotalMinor ?? multiplyQuantityMinor(i.quantity, unitMinor)),
+      };
+    });
+    if (enrolledPlan && membershipFeeMinor > 0) {
+      receiptItems.push({
+        name: `${enrolledPlan.name} (1 Year)`,
+        sku: 'MEMBERSHIP',
+        qty: 1,
+        unitPriceMajor: formatInrFromMinor(membershipFeeMinor),
+        discountMajor: formatInrFromMinor(0),
+        taxMajor: formatInrFromMinor(0),
+        lineTotalMajor: formatInrFromMinor(membershipFeeMinor),
+      });
+    }
+    return {
+      copyLabel,
+      companyName: branding?.name || user?.companyName || 'Retail Enterprise',
+      legalName: branding?.legalName ?? undefined,
+      logoUrl: branding?.showLogoOnInvoice === false ? undefined : branding?.logoUrl ?? undefined,
+      gstin: branding?.gstin ?? undefined,
+      pan: branding?.pan ?? undefined,
+      cin: branding?.cin ?? undefined,
+      companyAddress: formatCompanyFullAddress(branding),
+      companyPhone: branding?.phone ?? undefined,
+      companyEmail: branding?.email ?? undefined,
+      companyWebsite: branding?.website ?? undefined,
+      storeName: activeStore?.locations?.name || activeStore?.code || `Store ${locationId.slice(0, 8)}`,
+      storeCode: activeStore?.code ?? undefined,
+      storeAddress: activeStore?.metadata?.address ?? undefined,
+      storePhone: activeStore?.metadata?.phone ?? undefined,
+      storeGstin: activeStore?.metadata?.gstin ?? undefined,
+      customerName: selectedCustomer?.name ?? customerName,
+      customerPhone: selectedCustomer?.details?.phone ?? undefined,
+      customerGstin: selectedCustomer?.details?.gstin ?? undefined,
+      invoiceNo,
+      createdAt: new Date().toLocaleString(),
+      items: receiptItems,
+      subtotalMajor: formatInrFromMinor(invoiceTotals.taxableTotalMinor),
+      discountMajor: formatInrFromMinor(invoiceTotals.lineDiscountTotalMinor + invoiceTotals.cartDiscountMinor),
+      cgstMajor: formatInrFromMinor(invoiceTotals.cgstTotalMinor),
+      sgstMajor: formatInrFromMinor(invoiceTotals.sgstTotalMinor),
+      igstMajor: formatInrFromMinor(invoiceTotals.igstTotalMinor),
+      roundOffMajor: formatInrFromMinor(invoiceTotals.roundOffMinor),
+      grandTotalMajor: formatInrFromMinor(grandTotalMinor),
+      payments: tenders
+        .filter((t) => t.amountMinor > 0)
+        .map((t) => ({
+          method: t.provider ? `${t.method} (${t.provider})` : t.method,
+          amountMajor: formatInrFromMinor(t.amountMinor),
+        })),
+      footerNote: branding?.invoiceFooterNote ?? undefined,
+      termsAndConditions: branding?.termsAndConditions ?? undefined,
+    };
+  }
+
+  function handlePrintInvoice() {
+    const targetPayload =
+      items.length > 0 ? buildReceiptPayload('DRAFT-PREVIEW', 'PROFORMA / INVOICE PREVIEW') : lastPostedPayload;
+    if (!targetPayload) {
+      pushToast({
+        title: 'Nothing to print',
+        description: 'Add products to the cart or complete a sale before printing an invoice copy.',
+        variant: 'warning',
+      });
+      return;
+    }
+    const opened = openPrintableInvoiceWindow(targetPayload, paperFormat);
+    if (!opened) {
+      pushToast({
+        title: 'Popup blocked',
+        description: 'Allow browser popups for this site to preview and print invoice copies.',
+        variant: 'warning',
+      });
     }
   }
 
@@ -167,6 +370,10 @@ export function BillingPanel() {
       invoiceType,
       placeOfSupply,
       cartDiscountMinor,
+      applyMembershipDiscount: Boolean(
+        customerId && !enrollMembershipPlanId && membershipDiscountMinor > 0 && applyMembershipDiscount,
+      ),
+      enrollMembershipPlanId: enrollMembershipPlanId ?? undefined,
       idempotencyKey,
       items: items.map((i) => ({
         variantId: i.variantId,
@@ -207,13 +414,24 @@ export function BillingPanel() {
       }
 
       const res = await submitPosInvoice(payload);
+      const postedReceipt = buildReceiptPayload(res.invoiceNo, 'TAX INVOICE');
+      if (postedReceipt) {
+        setLastPostedPayload(postedReceipt);
+      }
       clearCart();
       pushToast({
         title: `Invoice ${res.invoiceNo} posted`,
-        description: `Total ${formatInrFromMinor(res.grandTotalMinor)} • ${res.status}`,
+        description: res.activatedMembership
+          ? `Total ${formatInrFromMinor(res.grandTotalMinor)} • 1-Yr Membership activated until ${res.activatedMembership.expiresAt.slice(0, 10)} (discount active on next purchase)`
+          : res.membershipDiscountMinor
+            ? `Total ${formatInrFromMinor(res.grandTotalMinor)} • Saved ${formatInrFromMinor(res.membershipDiscountMinor)} with Membership`
+            : `Total ${formatInrFromMinor(res.grandTotalMinor)} • ${res.status}`,
         variant: 'success',
       });
-      void catalogQuery.refetch();
+      void Promise.all([
+        catalogQuery.refetch(),
+        qc.invalidateQueries({ queryKey: ['pos-customers'] }),
+      ]);
     } catch (err) {
       pushToast({
         title: 'Checkout failed',
@@ -312,27 +530,39 @@ export function BillingPanel() {
                   : 'Select an active store location in the top bar.'}
               </div>
             ) : (
-              filteredProducts.map((p) => (
-                <button
-                  key={p.variantId}
-                  type="button"
-                  onClick={() => addItem(p, 1)}
-                  className="text-left rounded-md border border-[#E2E8F0] dark:border-slate-800 p-2.5 hover:border-[#2563EB] hover:bg-blue-50/40 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-                >
-                  <div className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate">
-                    {p.name}
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">SKU: {p.sku}</div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#2563EB]">
-                      {formatInrFromMinor(p.sellingPriceMinor)}
-                    </span>
-                    <Badge variant={p.availableStock > 0 ? 'success' : 'error'}>
-                      Qty {p.availableStock}
-                    </Badge>
-                  </div>
-                </button>
-              ))
+              filteredProducts.map((p) => {
+                const outOfStock = p.availableStock <= 0;
+                return (
+                  <button
+                    key={p.variantId}
+                    type="button"
+                    disabled={outOfStock}
+                    aria-disabled={outOfStock}
+                    title={outOfStock ? 'Cannot add out-of-stock product (Qty 0)' : `Add ${p.name} to cart`}
+                    onClick={() => tryAddProduct(p, 1)}
+                    className={`text-left rounded-md border p-2.5 transition-colors ${
+                      outOfStock
+                        ? 'border-red-200/80 dark:border-red-900/40 bg-slate-50/70 dark:bg-slate-900/40 opacity-60 cursor-not-allowed'
+                        : 'border-[#E2E8F0] dark:border-slate-800 hover:border-[#2563EB] hover:bg-blue-50/40 dark:hover:bg-slate-800/70 cursor-pointer'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-[#0F172A] dark:text-slate-100 truncate">
+                      {p.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                      {p.brandName ? `${p.brandName} • ` : ''}SKU: {p.sku}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between">
+                      <span className="text-xs font-bold text-[#2563EB]">
+                        {formatInrFromMinor(p.sellingPriceMinor)}
+                      </span>
+                      <Badge variant={outOfStock ? 'error' : 'success'}>
+                        {outOfStock ? 'Qty 0' : `Qty ${p.availableStock}`}
+                      </Badge>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -398,8 +628,14 @@ export function BillingPanel() {
                             <button
                               type="button"
                               aria-label="Increase quantity"
+                              disabled={item.quantity >= item.availableStock}
+                              title={
+                                item.quantity >= item.availableStock
+                                  ? `Max available stock (${item.availableStock})`
+                                  : 'Increase quantity'
+                              }
                               onClick={() => updateQty(item.variantId, item.quantity + 1)}
-                              className="h-6 w-6 rounded border border-slate-300 dark:border-slate-700 flex items-center justify-center cursor-pointer"
+                              className="h-6 w-6 rounded border border-slate-300 dark:border-slate-700 flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <Plus className="h-3 w-3" />
                             </button>
@@ -440,11 +676,233 @@ export function BillingPanel() {
           </CardHeader>
           <CardContent className="p-4 space-y-4">
             <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                Customer: <strong className="text-slate-900 dark:text-slate-100">{customerName}</strong>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Customer ({customerName})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickCustomer((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:underline cursor-pointer"
+                >
+                  <UserPlus className="h-3 w-3" />
+                  {showQuickCustomer ? 'Close' : '+ New'}
+                </button>
               </div>
+              <Select
+                aria-label="POS Customer"
+                value={customerId ?? ''}
+                onChange={(e) => {
+                  const cid = e.target.value || null;
+                  const cust = customers.find((c) => c.id === cid);
+                  setCustomer(cid, cust ? cust.name : 'Walk-in Customer');
+                }}
+                className="h-8 text-xs"
+              >
+                <option value="">Walk-in Customer</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.details?.phone ? ` (${c.details.phone})` : ''}
+                    {c.membership?.status === 'active'
+                      ? ` ★ ${c.membership.discountPercent}% Member`
+                      : c.membership?.status === 'expired'
+                        ? ' (Expired)'
+                        : ''}
+                  </option>
+                ))}
+              </Select>
+
+              {showQuickCustomer && (
+                <div className="rounded border border-[#E2E8F0] dark:border-slate-800 p-2 space-y-2 bg-slate-50/70 dark:bg-slate-900/50">
+                  <Input
+                    label="Customer Name"
+                    placeholder="Customer Name"
+                    value={quickCustName}
+                    onChange={(e) => setQuickCustName(e.target.value)}
+                    className="h-7 text-xs"
+                  />
+                  <div className="flex items-end gap-1.5">
+                    <Input
+                      label="Phone Number"
+                      placeholder="Phone"
+                      value={quickCustPhone}
+                      onChange={(e) => setQuickCustPhone(e.target.value)}
+                      className="h-7 text-xs"
+                      containerClassName="flex-1"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={Boolean(quickDuplicateCustomer)}
+                      onClick={async () => {
+                        if (quickCustName.trim().length < 2) return;
+                        const trimmedPhone = quickCustPhone.trim();
+                        const phoneKey = normalizePhoneKey(trimmedPhone);
+                        if (phoneKey) {
+                          const existing = customers.find(
+                            (c) => normalizePhoneKey(c.details?.phone) === phoneKey,
+                          );
+                          if (existing) {
+                            setCustomer(existing.id, existing.name);
+                            setShowQuickCustomer(false);
+                            pushToast({
+                              title: 'Contact number already exists',
+                              description: `${trimmedPhone} belongs to ${existing.name}. Selected on this bill.`,
+                              variant: 'error',
+                            });
+                            return;
+                          }
+                        }
+                        try {
+                          const created = await createPosCustomer({
+                            name: quickCustName.trim(),
+                            phone: trimmedPhone || undefined,
+                          });
+                          await qc.invalidateQueries({ queryKey: ['pos-customers'] });
+                          setCustomer(created.id, created.name);
+                          setQuickCustName('');
+                          setQuickCustPhone('');
+                          setShowQuickCustomer(false);
+                          pushToast({ title: `Added ${created.name}`, variant: 'success' });
+                        } catch (err) {
+                          pushToast({
+                            title: 'Customer add failed',
+                            description: err instanceof Error ? err.message : 'Error',
+                            variant: 'error',
+                          });
+                        }
+                      }}
+                    >
+                      Save
+                    </Button>
+                  </div>
+                  {quickDuplicateCustomer && (
+                    <div
+                      role="alert"
+                      className="rounded border border-red-200 dark:border-red-900 bg-red-50/80 dark:bg-red-950/40 px-2 py-1 text-[11px] text-[#DC2626] dark:text-red-300 flex items-center justify-between gap-2"
+                    >
+                      <span>
+                        Same number belongs to <strong>{quickDuplicateCustomer.name}</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomer(quickDuplicateCustomer.id, quickDuplicateCustomer.name);
+                          setQuickCustName('');
+                          setQuickCustPhone('');
+                          setShowQuickCustomer(false);
+                        }}
+                        className="font-semibold underline shrink-0 cursor-pointer"
+                      >
+                        Use Existing
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {customerId && membershipPlans.length > 0 && (
+                <div className="rounded-md border border-blue-200 dark:border-blue-900/70 bg-blue-50/50 dark:bg-blue-950/30 p-2.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold flex items-center gap-1 text-[#0F172A] dark:text-slate-100">
+                      <Award className="h-3.5 w-3.5 text-[#2563EB]" />
+                      1-Year Membership
+                    </span>
+                    {selectedMembership ? (
+                      <Badge variant={selectedMembership.status === 'active' ? 'success' : 'error'}>
+                        {selectedMembership.status === 'active'
+                          ? `Valid till ${selectedMembership.expiresAt.slice(0, 10)}`
+                          : 'Expired'}
+                      </Badge>
+                    ) : (
+                      <Badge variant="neutral">Not Enrolled</Badge>
+                    )}
+                  </div>
+
+                  {selectedMembership?.status === 'active' && !enrollMembershipPlanId ? (
+                    <div className="space-y-1">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <span>
+                          Apply <strong>{selectedMembership.discountPercent}%</strong> Member Discount
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={applyMembershipDiscount}
+                          onChange={(e) => setApplyMembershipDiscount(e.target.checked)}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const targetPlan =
+                            membershipPlans.find((p) => p.id === selectedMembership.planId) ?? membershipPlans[0];
+                          if (!targetPlan) return;
+                          try {
+                            const r = await renewCustomerMembership(customerId, {
+                              planId: targetPlan.id,
+                              paymentMethod: tenders[0]?.method ?? 'cash',
+                              amountMinor: targetPlan.feeMinor,
+                              locationId: locationId || undefined,
+                            });
+                            await qc.invalidateQueries({ queryKey: ['pos-customers'] });
+                            pushToast({
+                              title: `Renewed +1 Year (till ${r.membership.expiresAt.slice(0, 10)})`,
+                              variant: 'success',
+                            });
+                          } catch (err) {
+                            pushToast({
+                              title: 'Renewal failed',
+                              description: err instanceof Error ? err.message : 'Error',
+                              variant: 'error',
+                            });
+                          }
+                        }}
+                        className="text-[11px] text-[#2563EB] hover:underline cursor-pointer"
+                      >
+                        + Extend / Renew 1 Year early
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <label className="flex items-start gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(enrollMembershipPlanId)}
+                          onChange={(e) =>
+                            setEnrollMembershipPlanId(e.target.checked ? membershipPlans[0]?.id ?? null : null)
+                          }
+                          className="mt-0.5"
+                        />
+                        <span>
+                          {selectedMembership?.status === 'expired' ? 'Renew' : 'Charge'} 1-Yr Membership (+
+                          {formatInrFromMinor(membershipPlans[0]?.feeMinor ?? 0)}) —{' '}
+                          <strong>{membershipPlans[0]?.discountPercent}% off next purchase</strong>
+                        </span>
+                      </label>
+                      {enrollMembershipPlanId && membershipPlans.length > 1 && (
+                        <Select
+                          label="Select Plan (1 Yr)"
+                          aria-label="Checkout membership plan"
+                          value={enrollMembershipPlanId}
+                          onChange={(e) => setEnrollMembershipPlanId(e.target.value)}
+                          className="h-7 text-xs"
+                        >
+                          {membershipPlans.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (+{formatInrFromMinor(p.feeMinor)} · {p.discountPercent}% off)
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 <Select
+                  label="Invoice Type"
                   aria-label="Invoice type"
                   value={invoiceType}
                   onChange={(e) => setInvoiceType(e.target.value as 'B2B' | 'B2C')}
@@ -454,11 +912,12 @@ export function BillingPanel() {
                   <option value="B2B">B2B GST</option>
                 </Select>
                 <Input
+                  label="Supply State Code"
                   aria-label="Place of supply state code"
                   value={placeOfSupply}
                   maxLength={2}
                   onChange={(e) => setPlaceOfSupply(e.target.value.toUpperCase())}
-                  placeholder="POS State (27)"
+                  placeholder="27"
                   className="h-8 text-xs"
                 />
               </div>
@@ -469,6 +928,18 @@ export function BillingPanel() {
                 <span className="text-slate-500">Subtotal</span>
                 <span>{formatInrFromMinor(invoiceTotals?.subtotalMinor ?? 0)}</span>
               </div>
+              {membershipDiscountMinor > 0 && (
+                <div className="flex justify-between text-[#16A34A] font-medium">
+                  <span>Membership Discount ({selectedMembership?.discountPercent}%)</span>
+                  <span>-{formatInrFromMinor(membershipDiscountMinor)}</span>
+                </div>
+              )}
+              {membershipFeeMinor > 0 && (
+                <div className="flex justify-between text-[#2563EB] font-medium">
+                  <span>1-Yr Membership Charge (Next-Purchase Disc.)</span>
+                  <span>+{formatInrFromMinor(membershipFeeMinor)}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center">
                 <span className="text-slate-500">Cart Discount (₹)</span>
                 <Input
@@ -603,11 +1074,11 @@ export function BillingPanel() {
             <div className="grid grid-cols-2 gap-2 pt-2">
               <Button
                 variant="outline"
-                onClick={() => window.print()}
-                disabled={items.length === 0}
+                onClick={handlePrintInvoice}
+                disabled={items.length === 0 && !lastPostedPayload}
               >
                 <Printer className="h-4 w-4" />
-                Print
+                {items.length === 0 && lastPostedPayload ? 'Reprint Last' : 'Print'}
               </Button>
               <Button
                 onClick={() => void handleCheckout()}

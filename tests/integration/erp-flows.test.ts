@@ -11,7 +11,12 @@ import {
   getPaymentProviderAdapter,
   validateHybridPayments,
 } from '../../packages/payment-engine/src/index';
-import { evaluatePromotions } from '../../packages/promotion-engine/src/index';
+import {
+  activateOrRenewMembership,
+  evaluateMembershipDiscount,
+  evaluatePromotions,
+  type MembershipPlan,
+} from '../../packages/promotion-engine/src/index';
 import {
   assertOfflinePaymentAllowed,
   computeBackoffMs,
@@ -219,5 +224,98 @@ describe('Enterprise ERP Integration Flows', () => {
 
     const conflict = detectStockConflict({ centralAvailableQty: 2, offlineDeductedQty: 5 });
     expect(conflict.hasConflict).toBe(true);
+  });
+
+  it('enforces chargeable 1-year customer membership, next-purchase discount, expiry, and paid renewal', () => {
+    const plan: MembershipPlan = {
+      id: 'plan-gold-1yr',
+      name: 'Gold Annual Membership',
+      feeMinor: 49900,
+      discountPercent: 10,
+      validityDays: 365,
+      maxDiscountMinor: 50000,
+      minCartMinor: 10000,
+      active: true,
+    };
+
+    const enrolledAt = new Date('2026-06-01T10:00:00.000Z');
+    const membership = activateOrRenewMembership({
+      customerId: 'cust-1',
+      plan,
+      paymentMethod: 'upi',
+      paidFeeMinor: 49900,
+      invoiceId: 'inv-enroll-1',
+      now: enrolledAt,
+    });
+    expect(membership.expiresAt).toBe('2027-06-01T10:00:00.000Z');
+    expect(membership.lastChargedFeeMinor).toBe(49900);
+
+    // Same checkout / enrollment invoice cannot apply the membership discount yet
+    const blockedOnEnrollment = evaluateMembershipDiscount({
+      membership,
+      cartSubtotalMinor: 100000,
+      currentInvoiceId: 'inv-enroll-1',
+      now: enrolledAt,
+    });
+    expect(blockedOnEnrollment.eligible).toBe(false);
+
+    // Next purchase within 1 year gets 10% discount into calculateInvoiceTotals
+    const nextPurchase = evaluateMembershipDiscount({
+      membership,
+      cartSubtotalMinor: 100000,
+      currentInvoiceId: 'inv-next-2',
+      now: new Date('2026-07-01T10:00:00.000Z'),
+    });
+    expect(nextPurchase.eligible).toBe(true);
+    expect(nextPurchase.discountMinor).toBe(10000);
+
+    const calc = calculateInvoiceTotals({
+      invoiceType: 'B2C',
+      sellerStateCode: '27',
+      placeOfSupplyStateCode: '27',
+      cartDiscountMinor: nextPurchase.discountMinor,
+      enableRoundOff: true,
+      lines: [
+        {
+          variantId: 'var-1',
+          sku: 'SKU-1',
+          name: 'Retail Item',
+          quantity: 1,
+          unitPriceMinor: 100000,
+          taxRatePercent: 18,
+          taxInclusive: false,
+        },
+      ],
+    });
+    expect(calc.cartDiscountMinor).toBe(10000);
+    expect(calc.grandTotalMinor).toBe(106200); // (1000 - 100) + 18% GST = 1062 INR
+
+    // Expired after 1 year blocks discount until renewed with fee
+    const expiredCheck = evaluateMembershipDiscount({
+      membership,
+      cartSubtotalMinor: 100000,
+      currentInvoiceId: 'inv-expired-3',
+      now: new Date('2027-06-02T10:00:00.000Z'),
+    });
+    expect(expiredCheck.eligible).toBe(false);
+
+    const renewed = activateOrRenewMembership({
+      existing: membership,
+      customerId: 'cust-1',
+      plan,
+      paymentMethod: 'cash',
+      paidFeeMinor: 49900,
+      now: new Date('2027-06-02T10:00:00.000Z'),
+    });
+    expect(renewed.expiresAt).toBe('2028-06-02T10:00:00.000Z');
+    expect(renewed.renewalCount).toBe(1);
+    expect(
+      evaluateMembershipDiscount({
+        membership: renewed,
+        cartSubtotalMinor: 100000,
+        currentInvoiceId: 'inv-post-renew-4',
+        now: new Date('2027-06-02T10:05:00.000Z'),
+      }).eligible,
+    ).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Module, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { evaluatePromotions, type CartEvaluationContext, type PromotionRule } from '@retail-erp/promotion-engine';
-import type { AuthenticatedContext } from '@retail-erp/types';
+import { evaluatePromotions, type CartEvaluationContext, type PromotionRule } from '@multi-store-retail-erp/promotion-engine';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';

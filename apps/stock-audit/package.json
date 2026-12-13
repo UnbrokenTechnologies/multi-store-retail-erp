@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/stock-audit",
+  "name": "@multi-store-retail-erp/stock-audit",
   "version": "1.0.0",
   "private": true,
   "scripts": {
@@ -10,12 +10,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@retail-erp/config": "*",
-    "@retail-erp/report-engine": "*",
-    "@retail-erp/types": "*",
-    "@retail-erp/ui": "*",
-    "@retail-erp/utils": "*",
-    "@retail-erp/validation": "*",
+    "@multi-store-retail-erp/config": "*",
+    "@multi-store-retail-erp/report-engine": "*",
+    "@multi-store-retail-erp/types": "*",
+    "@multi-store-retail-erp/ui": "*",
+    "@multi-store-retail-erp/utils": "*",
+    "@multi-store-retail-erp/validation": "*",
     "@tanstack/react-query": "^5.76.1",
     "@tanstack/react-table": "^8.21.3",
     "lucide-react": "^0.511.0",

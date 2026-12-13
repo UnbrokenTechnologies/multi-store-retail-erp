@@ -1,4 +1,4 @@
-import { multiplyQuantityMinor, percentOfMinor } from '@retail-erp/utils';
+import { multiplyQuantityMinor, percentOfMinor } from '@multi-store-retail-erp/utils';
 
 export type PromotionKind =
   | 'percentage'
@@ -252,5 +252,224 @@ export function evaluatePromotions(
     appliedPromotions,
     lineDiscountsMinor,
     rejectedReason,
+  };
+}
+
+export interface MembershipPlan {
+  id: string;
+  name: string;
+  feeMinor: number;
+  discountPercent: number;
+  validityYears: 1;
+  maxDiscountMinor?: number | null;
+  minCartMinor?: number;
+  active: boolean;
+}
+
+export interface MembershipChargeEvent {
+  id: string;
+  type: 'enrollment' | 'renewal';
+  planId: string;
+  planName: string;
+  feeMinor: number;
+  paymentMethod: string;
+  validFrom: string;
+  validUntil: string;
+  paidAt: string;
+  invoiceId?: string | null;
+}
+
+export interface CustomerMembership {
+  id: string;
+  customerId: string;
+  planId: string;
+  planName: string;
+  discountPercent: number;
+  maxDiscountMinor?: number | null;
+  minCartMinor?: number;
+  status: 'active' | 'expired' | 'cancelled';
+  startsAt: string;
+  expiresAt: string;
+  lastChargedFeeMinor: number;
+  lastPaidAt: string;
+  enrollmentInvoiceId?: string | null;
+  renewalCount: number;
+  purchasesWithDiscountCount: number;
+  history: MembershipChargeEvent[];
+}
+
+export interface MembershipDiscountResult {
+  eligible: boolean;
+  discountMinor: number;
+  discountPercent: number;
+  expiresAt?: string;
+  reason?: string;
+}
+
+/**
+ * Adds exactly one calendar year while clamping leap-day Feb 29 -> Feb 28 cleanly.
+ */
+export function addOneYearIso(from: Date | string = new Date()): string {
+  const base = typeof from === 'string' ? new Date(from) : new Date(from.getTime());
+  if (Number.isNaN(base.getTime())) {
+    throw new Error('Invalid membership start date');
+  }
+  const next = new Date(base.getTime());
+  const originalMonth = next.getUTCMonth();
+  next.setUTCFullYear(next.getUTCFullYear() + 1);
+  if (next.getUTCMonth() !== originalMonth) {
+    next.setUTCDate(0);
+  }
+  return next.toISOString();
+}
+
+export function resolveMembershipStatus(
+  membership?: Pick<CustomerMembership, 'status' | 'expiresAt'> | null,
+  now: Date = new Date(),
+): 'active' | 'expired' | 'cancelled' | 'none' {
+  if (!membership) return 'none';
+  if (membership.status === 'cancelled') return 'cancelled';
+  return now.getTime() <= new Date(membership.expiresAt).getTime() ? 'active' : 'expired';
+}
+
+export function activateOrRenewMembership(params: {
+  existing?: CustomerMembership | null;
+  customerId: string;
+  plan: MembershipPlan;
+  paymentMethod: string;
+  paidFeeMinor: number;
+  invoiceId?: string | null;
+  now?: Date;
+}): CustomerMembership {
+  const { existing, customerId, plan, paymentMethod, paidFeeMinor, invoiceId, now = new Date() } = params;
+  if (!plan.active) {
+    throw new Error(`Membership plan "${plan.name}" is inactive`);
+  }
+  if (paidFeeMinor !== plan.feeMinor) {
+    throw new Error(
+      `Membership charge mismatch: expected ${plan.feeMinor} minor units, received ${paidFeeMinor}`,
+    );
+  }
+
+  const nowIso = now.toISOString();
+  const isCurrentlyActive = existing ? resolveMembershipStatus(existing, now) === 'active' : false;
+  const eventType: 'enrollment' | 'renewal' = existing ? 'renewal' : 'enrollment';
+
+  // Renewals while active extend +1 year from current expiry; expired or new start from now.
+  const startsAt = isCurrentlyActive && existing ? existing.startsAt : nowIso;
+  const expiryAnchor = isCurrentlyActive && existing ? existing.expiresAt : now;
+  const expiresAt = addOneYearIso(expiryAnchor);
+
+  const event: MembershipChargeEvent = {
+    id: `mem-evt-${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`,
+    type: eventType,
+    planId: plan.id,
+    planName: plan.name,
+    feeMinor: plan.feeMinor,
+    paymentMethod,
+    validFrom: isCurrentlyActive && existing ? existing.expiresAt : nowIso,
+    validUntil: expiresAt,
+    paidAt: nowIso,
+    invoiceId: invoiceId ?? null,
+  };
+
+  return {
+    id: existing?.id ?? `mem-${customerId.slice(0, 8)}-${now.getTime()}`,
+    customerId,
+    planId: plan.id,
+    planName: plan.name,
+    discountPercent: plan.discountPercent,
+    maxDiscountMinor: plan.maxDiscountMinor ?? null,
+    minCartMinor: plan.minCartMinor ?? 0,
+    status: 'active',
+    startsAt,
+    expiresAt,
+    lastChargedFeeMinor: plan.feeMinor,
+    lastPaidAt: nowIso,
+    // Keep track of enrollment invoice so membership discount unlocks only on the next purchase
+    enrollmentInvoiceId: eventType === 'enrollment' ? (invoiceId ?? null) : (existing?.enrollmentInvoiceId ?? null),
+    renewalCount: existing ? existing.renewalCount + 1 : 0,
+    purchasesWithDiscountCount: existing?.purchasesWithDiscountCount ?? 0,
+    history: [event, ...(existing?.history ?? [])],
+  };
+}
+
+export function evaluateMembershipDiscount(params: {
+  membership?:
+    | Pick<
+        CustomerMembership,
+        'status' | 'expiresAt' | 'discountPercent' | 'maxDiscountMinor' | 'minCartMinor' | 'enrollmentInvoiceId'
+      >
+    | null;
+  cartSubtotalMinor: number;
+  currentInvoiceId?: string | null;
+  enrollingInThisCheckout?: boolean;
+  now?: Date;
+}): MembershipDiscountResult {
+  const { membership, cartSubtotalMinor, currentInvoiceId, enrollingInThisCheckout, now = new Date() } = params;
+  if (enrollingInThisCheckout) {
+    return {
+      eligible: false,
+      discountMinor: 0,
+      discountPercent: 0,
+      reason: 'Membership discount applies starting from your next purchase',
+    };
+  }
+  if (!membership) {
+    return {
+      eligible: false,
+      discountMinor: 0,
+      discountPercent: 0,
+      reason: 'Customer does not have an active membership',
+    };
+  }
+  if (currentInvoiceId && membership.enrollmentInvoiceId === currentInvoiceId) {
+    return {
+      eligible: false,
+      discountMinor: 0,
+      discountPercent: 0,
+      reason: 'Membership discount applies starting from your next purchase',
+    };
+  }
+
+  const status = resolveMembershipStatus(membership, now);
+  if (status === 'cancelled') {
+    return {
+      eligible: false,
+      discountMinor: 0,
+      discountPercent: 0,
+      reason: 'Customer membership is cancelled',
+    };
+  }
+  if (status === 'expired') {
+    return {
+      eligible: false,
+      discountMinor: 0,
+      discountPercent: 0,
+      expiresAt: membership.expiresAt,
+      reason: `Membership expired on ${membership.expiresAt.slice(0, 10)}. Renew for 1 year to restore discount.`,
+    };
+  }
+  if (membership.minCartMinor && cartSubtotalMinor < membership.minCartMinor) {
+    return {
+      eligible: false,
+      discountMinor: 0,
+      discountPercent: 0,
+      expiresAt: membership.expiresAt,
+      reason: `Minimum purchase of ${membership.minCartMinor / 100} INR required for membership discount`,
+    };
+  }
+
+  let discountMinor = percentOfMinor(Math.max(0, cartSubtotalMinor), membership.discountPercent);
+  if (membership.maxDiscountMinor && membership.maxDiscountMinor > 0) {
+    discountMinor = Math.min(discountMinor, membership.maxDiscountMinor);
+  }
+  discountMinor = Math.min(discountMinor, Math.max(0, cartSubtotalMinor));
+
+  return {
+    eligible: true,
+    discountMinor,
+    discountPercent: membership.discountPercent,
+    expiresAt: membership.expiresAt,
   };
 }

@@ -17,7 +17,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 import { useCatalog } from '../../hooks/use-catalog';
 
 interface PurchaseOrderRow {
@@ -175,9 +175,10 @@ export function PurchasesView() {
           <CardTitle>Create Purchase Order</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={createPo} className="grid grid-cols-1 md:grid-cols-6 gap-2">
-            <Input required placeholder="PO Number" value={documentNo} onChange={(e) => setDocumentNo(e.target.value)} />
+          <form onSubmit={createPo} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+            <Input label="PO Number" required placeholder="PO-001" value={documentNo} onChange={(e) => setDocumentNo(e.target.value)} />
             <Select
+              label="Supplier"
               aria-label="Supplier"
               value={supplierId || suppliersQuery.data?.[0]?.id || ''}
               onChange={(e) => setSupplierId(e.target.value)}
@@ -189,6 +190,7 @@ export function PurchasesView() {
               ))}
             </Select>
             <Select
+              label="Product / Variant"
               aria-label="Product"
               value={variantId || catalogQuery.data?.[0]?.variantId || ''}
               onChange={(e) => setVariantId(e.target.value)}
@@ -199,8 +201,8 @@ export function PurchasesView() {
                 </option>
               ))}
             </Select>
-            <Input required type="number" min="0.001" step="any" placeholder="Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-            <Input required type="number" min="0" step="0.01" placeholder="Unit Cost (INR)" value={unitCostRupees} onChange={(e) => setUnitCostRupees(e.target.value)} />
+            <Input label="Order Qty" required type="number" min="0.001" step="any" placeholder="Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+            <Input label="Unit Cost (INR)" required type="number" min="0" step="0.01" placeholder="0.00" value={unitCostRupees} onChange={(e) => setUnitCostRupees(e.target.value)} />
             <Button type="submit">Create PO</Button>
           </form>
         </CardContent>

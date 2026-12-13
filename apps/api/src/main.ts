@@ -2,9 +2,10 @@ import 'reflect-metadata';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
-import { loadServerEnv } from '@retail-erp/config';
+import { loadServerEnv } from '@multi-store-retail-erp/config';
 import { AppModule } from './app.module';
 import { StructuredLogger } from './common/structured-logger';
 
@@ -19,7 +20,9 @@ async function bootstrap() {
   const env = loadServerEnv(process.env);
   const logger = new StructuredLogger();
 
-  const app = await NestFactory.create(AppModule, { logger });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger });
+  app.useBodyParser('json', { limit: '10mb' });
+  app.useBodyParser('urlencoded', { limit: '10mb', extended: true });
   app.use(helmet());
   app.setGlobalPrefix('api/v1');
 

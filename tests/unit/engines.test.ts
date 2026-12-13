@@ -29,9 +29,31 @@ import {
   evaluateGoodsReceiptProgress,
 } from '../../packages/purchase-engine/src/index';
 import {
+  buildPrintableInvoiceHtml,
+  formatReceiptText,
+} from '../../packages/hardware/src/index';
+import {
   formatFinancialYearInvoiceNo,
   summarizeTaxByHsn,
 } from '../../packages/tax-engine/src/index';
+import {
+  CreateProductSchema,
+  InviteEmployeeSchema,
+  UpdateEmployeeProfileSchema,
+} from '../../packages/validation/src/index';
+import {
+  formatAadhaarMasked,
+  getFinancialYearBounds,
+  getFinancialYearMonths,
+  getFinancialYearQuarter,
+  isDateInFinancialYear,
+  isValidAadhaar,
+  isValidCin,
+  isValidGstin,
+  isValidIfsc,
+  isValidPan,
+  normalizeAadhaar,
+} from '../../packages/utils/src/index';
 
 function createMemoryLedger(): StockLedgerStore {
   const balances = new Map<string, number>();
@@ -276,6 +298,7 @@ describe('Core Domain Engines', () => {
     expect(calc.advanceRecoveryMinor).toBe(250000);
     expect(calc.totalDeductionsMinor).toBe(180000 + 20000 + 250000);
     expect(calc.netPayMinor).toBe(2780000 - 450000);
+    expect(calc.financialYear).toBe('FY 2026-27');
 
     const html = buildPrintablePayslipHtml({
       companyName: 'UBT Retail',
@@ -286,6 +309,205 @@ describe('Core Domain Engines', () => {
       calc,
     });
     expect(html).toContain('PAY-202611-001');
+    expect(html).toContain('FY 2026-27');
     expect(html).toContain('Net Payable Salary');
+  });
+
+  it('maintains April-to-March financial year boundaries across calendar crossings', () => {
+    const dec = getFinancialYearBounds('2026-12-07', 4);
+    expect(dec.label).toBe('FY 2026-27');
+    expect(dec.startDate).toBe('2026-04-01');
+    expect(dec.endDate).toBe('2027-03-31');
+
+    const feb = getFinancialYearBounds('2027-02-15', 4);
+    expect(feb.label).toBe('FY 2026-27');
+
+    const mar = getFinancialYearBounds('2026-03-31', 4);
+    expect(mar.label).toBe('FY 2025-26');
+    expect(mar.startDate).toBe('2025-04-01');
+    expect(mar.endDate).toBe('2026-03-31');
+
+    const months = getFinancialYearMonths(2026, 4);
+    expect(months).toHaveLength(12);
+    expect(months[0]).toMatchObject({ year: 2026, month: 4, label: 'Apr 2026' });
+    expect(months[11]).toMatchObject({ year: 2027, month: 3, label: 'Mar 2027' });
+
+    expect(getFinancialYearQuarter('2026-05-10', 4).quarter).toBe('Q1');
+    expect(getFinancialYearQuarter('2026-08-10', 4).quarter).toBe('Q2');
+    expect(getFinancialYearQuarter('2026-12-07', 4).quarter).toBe('Q3');
+    expect(getFinancialYearQuarter('2027-02-10', 4).quarter).toBe('Q4');
+
+    expect(isDateInFinancialYear('2026-04-01', 2026, 4)).toBe(true);
+    expect(isDateInFinancialYear('2027-03-31', 2026, 4)).toBe(true);
+    expect(isDateInFinancialYear('2026-03-31', 2026, 4)).toBe(false);
+  });
+
+  it('validates Indian corporate tax identifiers GSTIN, PAN, and CIN', () => {
+    expect(isValidGstin('27AAACS1234A1Z5')).toBe(true);
+    expect(isValidGstin('INVALID')).toBe(false);
+    expect(isValidPan('AAACS1234A')).toBe(true);
+    expect(isValidPan('BAD123')).toBe(false);
+    expect(isValidCin('L17110MH1973PLC019786')).toBe(true);
+    expect(isValidCin('U72900DL2020PTC123456')).toBe(true);
+    expect(isValidCin('12345')).toBe(false);
+  });
+
+  it('requires at least one non-blank barcode when creating a product', () => {
+    expect(
+      CreateProductSchema.safeParse({
+        name: 'Classic T-Shirt',
+        sku: 'TEE-001',
+        sellingPriceMinor: 59900,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateProductSchema.safeParse({
+        name: 'Classic T-Shirt',
+        sku: 'TEE-001',
+        sellingPriceMinor: 59900,
+        barcodes: ['   '],
+      }).success,
+    ).toBe(false);
+
+    const corporateValid = CreateProductSchema.safeParse({
+      name: 'USA Originals Bath Towel',
+      productCode: 'T161',
+      sku: 'T161-BT-L',
+      categoryName: 'Towel',
+      subCategory: 'Bath Towel',
+      collection: 'USA Originals',
+      seasonality: 'Summer',
+      gender: 'Unisex',
+      size: 'L',
+      purchasePriceMinor: 28099,
+      mrpMinor: 79900,
+      sellingPriceMinor: 79900,
+      gstRatePercent: 5,
+      barcodes: ['8901234567890'],
+    });
+    expect(corporateValid.success).toBe(true);
+  });
+
+  it('renders brand, store, and company details cleanly across thermal, A4, and text invoice copies', () => {
+    const payload = {
+      copyLabel: 'DUPLICATE INVOICE COPY',
+      companyName: 'Apex Retail Enterprises',
+      legalName: 'Apex Retail Enterprises Pvt. Ltd.',
+      gstin: '27AAACS1234A1Z5',
+      pan: 'AAACS1234A',
+      cin: 'U72900DL2020PTC123456',
+      companyAddress: '101 MG Road, Mumbai, Maharashtra 400001, India',
+      companyPhone: '+91-22-40001111',
+      companyEmail: 'care@apexretail.in',
+      companyWebsite: 'https://apexretail.in',
+      storeName: 'Phoenix Flagship Store',
+      storeCode: 'STR-001',
+      storeAddress: 'Lower Parel, Mumbai',
+      storePhone: '+91-22-40002222',
+      storeGstin: '27AAACS1234A2Z4',
+      customerName: 'Riya Verma',
+      customerPhone: '+919876543210',
+      invoiceNo: 'INV/STR-001/26-27/0042',
+      createdAt: '2026-12-11 19:15:00',
+      items: [
+        {
+          name: 'USA Originals Bath Towel',
+          brandName: 'USA Originals',
+          sku: 'T161-BT-L',
+          hsn: '6302',
+          size: 'L',
+          qty: 2,
+          unitPriceMajor: '799.00',
+          discountMajor: '0.00',
+          taxMajor: '76.10',
+          lineTotalMajor: '1598.00',
+        },
+      ],
+      subtotalMajor: '1521.90',
+      discountMajor: '0.00',
+      cgstMajor: '38.05',
+      sgstMajor: '38.05',
+      igstMajor: '0.00',
+      roundOffMajor: '0.00',
+      grandTotalMajor: '1598.00',
+      payments: [{ method: 'upi (razorpay)', amountMajor: '1598.00' }],
+      footerNote: 'Thank you for shopping with Apex Retail!',
+      termsAndConditions: 'Exchange allowed within 7 days with original tag.',
+    };
+
+    const html80 = buildPrintableInvoiceHtml(payload, '80mm');
+    const htmlA4 = buildPrintableInvoiceHtml(payload, 'A4');
+    const txt = formatReceiptText(payload);
+
+    for (const rendered of [html80, htmlA4, txt]) {
+      expect(rendered).toContain('DUPLICATE INVOICE COPY');
+      expect(rendered).toContain('Apex Retail Enterprises');
+      expect(rendered).toContain('Apex Retail Enterprises Pvt. Ltd.');
+      expect(rendered).toContain('27AAACS1234A1Z5');
+      expect(rendered).toContain('AAACS1234A');
+      expect(rendered).toContain('U72900DL2020PTC123456');
+      expect(rendered).toContain('Phoenix Flagship Store');
+      expect(rendered).toContain('STR-001');
+      expect(rendered).toContain('Lower Parel, Mumbai');
+      expect(rendered).toContain('USA Originals');
+      expect(rendered).toContain('USA Originals Bath Towel');
+      expect(rendered).toContain('Thank you for shopping with Apex Retail!');
+    }
+  });
+
+  it('validates corporate employee onboarding KYC numbers, photos, signature, qualification, DOB, and address', () => {
+    expect(normalizeAadhaar('1234 5678 9012')).toBe('123456789012');
+    expect(isValidAadhaar('1234 5678 9012')).toBe(true);
+    expect(isValidAadhaar('123456')).toBe(false);
+    expect(formatAadhaarMasked('123456789012')).toBe('XXXX-XXXX-9012');
+    expect(isValidIfsc('HDFC0001234')).toBe(true);
+    expect(isValidIfsc('BAD-IFSC')).toBe(false);
+
+    const samplePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const validInvite = InviteEmployeeSchema.safeParse({
+      email: 'arjun.mehta@apexretail.in',
+      name: 'Arjun Mehta',
+      employeeCode: 'EMP-108',
+      designation: 'Store Manager',
+      phone: '+919820011223',
+      roleIds: ['11111111-1111-4111-8111-111111111111'],
+      locationIds: ['22222222-2222-4222-8222-222222222222'],
+      profile: {
+        department: 'Retail Operations',
+        dateOfJoining: '2026-04-01',
+        employmentType: 'full_time',
+        dateOfBirth: '1994-08-15',
+        gender: 'male',
+        bloodGroup: 'B+',
+        maritalStatus: 'married',
+        fatherOrGuardianName: 'Rajesh Mehta',
+        qualification: 'Graduate (B.A / B.Com / B.Sc / B.Tech)',
+        specialization: 'B.Com (Accounting & Finance)',
+        passingYear: '2015',
+        address: '42 Linking Road, Bandra West',
+        city: 'Mumbai',
+        stateName: 'Maharashtra',
+        pincode: '400050',
+        permanentAddress: '42 Linking Road, Bandra West, Mumbai 400050',
+        aadhaarNumber: '4567 8912 3456',
+        aadhaarFrontPhotoUrl: samplePng,
+        aadhaarBackPhotoUrl: samplePng,
+        panNumber: 'ABCDE1234F',
+        panPhotoUrl: samplePng,
+        employeePhotoUrl: samplePng,
+        signatureUrl: samplePng,
+        bankName: 'HDFC Bank',
+        bankAccountNumber: '50100234567890',
+        ifscCode: 'HDFC0001234',
+        uanNumber: '100987654321',
+      },
+    });
+    expect(validInvite.success).toBe(true);
+
+    const badAadhaarUpdate = UpdateEmployeeProfileSchema.safeParse({
+      profile: { aadhaarNumber: '12345', panNumber: 'INVALID' },
+    });
+    expect(badAadhaarUpdate.success).toBe(false);
   });
 });

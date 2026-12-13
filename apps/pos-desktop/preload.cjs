@@ -8,6 +8,12 @@ const ALLOWED_CHANNELS = new Set([
   'erp:offline-mark-synced',
   'erp:print-receipt',
   'erp:kick-cash-drawer',
+  'erp:backup-list',
+  'erp:backup-create',
+  'erp:backup-verify',
+  'erp:backup-restore',
+  'erp:set-billing-active',
+  'erp:get-update-readiness',
 ]);
 
 function safeInvoke(channel, payload) {
@@ -25,4 +31,10 @@ contextBridge.exposeInMainWorld('retailErpDesktop', {
   markSynced: (eventKey) => safeInvoke('erp:offline-mark-synced', { eventKey }),
   printReceipt: (receiptPayload) => safeInvoke('erp:print-receipt', receiptPayload),
   kickCashDrawer: () => safeInvoke('erp:kick-cash-drawer'),
+  listLocalBackups: () => safeInvoke('erp:backup-list'),
+  createLocalBackup: (triggerType = 'manual') => safeInvoke('erp:backup-create', { triggerType }),
+  verifyLocalBackup: (backupId) => safeInvoke('erp:backup-verify', { backupId }),
+  restoreLocalBackup: (backupId) => safeInvoke('erp:backup-restore', { backupId }),
+  setBillingActive: (active) => safeInvoke('erp:set-billing-active', active),
+  getUpdateReadiness: () => safeInvoke('erp:get-update-readiness'),
 });

@@ -4,8 +4,8 @@ import {
   getPaymentProviderAdapter,
   SUPPORTED_PAYMENT_PROVIDERS,
   type MockScenario,
-} from '@retail-erp/payment-engine';
-import type { AuthenticatedContext, PaymentExecutionMode, PaymentProviderCode } from '@retail-erp/types';
+} from '@multi-store-retail-erp/payment-engine';
+import type { AuthenticatedContext, PaymentExecutionMode, PaymentProviderCode } from '@multi-store-retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';

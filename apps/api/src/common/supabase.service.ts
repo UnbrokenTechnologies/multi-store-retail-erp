@@ -5,8 +5,8 @@ import {
   createSupabaseAdminClient,
   createSupabaseAnonClient,
   type DrizzleDb,
-} from '@retail-erp/database';
-import { SupabaseTokenVerifier } from '@retail-erp/auth';
+} from '@multi-store-retail-erp/database';
+import { SupabaseTokenVerifier } from '@multi-store-retail-erp/auth';
 
 @Injectable()
 export class SupabaseService implements OnModuleDestroy {

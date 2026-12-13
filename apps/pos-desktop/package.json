@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/pos-desktop",
+  "name": "@multi-store-retail-erp/pos-desktop",
   "version": "1.0.0",
   "private": true,
   "author": "Retail ERP Team",
@@ -7,14 +7,14 @@
   "main": "main.cjs",
   "scripts": {
     "dev": "electron .",
-    "build": "node -c main.cjs && node -c preload.cjs && node -c offline-db.cjs",
+    "build": "node -c main.cjs && node -c preload.cjs && node -c offline-db.cjs && node -c backup-manager.cjs",
     "package:win": "electron-builder --win",
-    "typecheck": "node -c main.cjs && node -c preload.cjs && node -c offline-db.cjs",
+    "typecheck": "node -c main.cjs && node -c preload.cjs && node -c offline-db.cjs && node -c backup-manager.cjs",
     "lint": "eslint *.cjs"
   },
   "dependencies": {
-    "@retail-erp/hardware": "*",
-    "@retail-erp/sync-engine": "*"
+    "@multi-store-retail-erp/hardware": "*",
+    "@multi-store-retail-erp/sync-engine": "*"
   },
   "devDependencies": {
     "electron": "35.7.5",
@@ -31,6 +31,7 @@
       "main.cjs",
       "preload.cjs",
       "offline-db.cjs",
+      "backup-manager.cjs",
       "package.json"
     ],
     "win": {

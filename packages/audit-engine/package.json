@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/audit-engine",
+  "name": "@multi-store-retail-erp/audit-engine",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -19,7 +19,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@retail-erp/types": "*"
+    "@multi-store-retail-erp/types": "*"
   },
   "devDependencies": {
     "tsup": "^8.4.0",

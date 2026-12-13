@@ -4,7 +4,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { AlertCircle, CheckCircle2, ClipboardList, Download } from 'lucide-react';
-import { toCsv } from '@retail-erp/report-engine';
+import { toCsv } from '@multi-store-retail-erp/report-engine';
 import {
   apiFetch,
   Badge,
@@ -18,7 +18,7 @@ import {
   KpiCard,
   LoadingSkeleton,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface AuditReportRow {
   tenant_id: string;

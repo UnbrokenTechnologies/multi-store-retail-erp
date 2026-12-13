@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/database",
+  "name": "@multi-store-retail-erp/database",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -19,8 +19,8 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@retail-erp/config": "*",
-    "@retail-erp/types": "*",
+    "@multi-store-retail-erp/config": "*",
+    "@multi-store-retail-erp/types": "*",
     "@supabase/supabase-js": "^2.120.0",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.15.6"

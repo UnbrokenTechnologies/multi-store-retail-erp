@@ -1,14 +1,15 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { BarChart3, Download, IndianRupee, Receipt } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { toCsv, toExcelTsv } from '@retail-erp/report-engine';
-import { formatInrFromMinor } from '@retail-erp/utils';
+import { toCsv, toExcelTsv } from '@multi-store-retail-erp/report-engine';
+import { formatInrFromMinor, getFinancialYearBounds } from '@multi-store-retail-erp/utils';
 import {
   apiFetch,
+  Badge,
   Button,
   Card,
   CardContent,
@@ -18,8 +19,9 @@ import {
   ErrorState,
   KpiCard,
   LoadingSkeleton,
+  Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface SalesReportRow {
   tenant_id: string;
@@ -59,11 +61,18 @@ function downloadText(content: string, filename: string, mime: string) {
 }
 
 export function PosReportsView() {
-  const { selection, user } = useErp();
-  const qParam = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
+  const { selection, user, pushToast } = useErp();
+  const activeFy = getFinancialYearBounds(new Date(), 4);
+  const [fyFilter, setFyFilter] = useState(String(activeFy.fyStartYear));
+
+  const queryParams = new URLSearchParams();
+  if (selection.locationId) queryParams.set('locationId', selection.locationId);
+  if (fyFilter !== 'all') queryParams.set('fyStartYear', fyFilter);
+  const qs = queryParams.toString();
+  const qParam = qs ? `?${qs}` : '';
 
   const reportQuery = useQuery({
-    queryKey: ['pos-sales-report', selection.locationId, user?.companyId],
+    queryKey: ['pos-sales-report', selection.locationId, user?.companyId, fyFilter],
     enabled: Boolean(user?.companyId),
     queryFn: () => apiFetch<SalesReportRow[]>(`/reports/sales${qParam}`),
   });
@@ -101,6 +110,27 @@ export function PosReportsView() {
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold">POS Sales Period</span>
+          <Badge variant="primary">
+            {fyFilter === 'all' ? 'All FYs' : `${getFinancialYearBounds(Number(fyFilter), 4).label} (Apr–Mar)`}
+          </Badge>
+        </div>
+        <Select
+          aria-label="POS financial year filter"
+          className="w-44 h-8 text-xs"
+          value={fyFilter}
+          onChange={(e) => setFyFilter(e.target.value)}
+        >
+          <option value={String(activeFy.fyStartYear)}>{activeFy.label} (Apr–Mar)</option>
+          <option value={String(activeFy.fyStartYear - 1)}>
+            {getFinancialYearBounds(activeFy.fyStartYear - 1, 4).label} (Apr–Mar)
+          </option>
+          <option value="all">All Financial Years</option>
+        </Select>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiCard
           label="Total Paid Invoices"
@@ -145,13 +175,18 @@ export function PosReportsView() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() =>
+              onClick={() => {
+                if (rows.length === 0) {
+                  pushToast({ title: 'Nothing to export', description: 'No daily sales rows in period.', variant: 'warning' });
+                  return;
+                }
                 downloadText(
                   toCsv(rows.map((r) => ({ ...r, revenueInr: (r.total_minor / 100).toFixed(2) }))),
                   'pos-sales-report.csv',
                   'text/csv;charset=utf-8',
-                )
-              }
+                );
+                pushToast({ title: 'POS CSV exported', description: `${rows.length} daily records saved.`, variant: 'success' });
+              }}
             >
               <Download className="h-3.5 w-3.5" />
               CSV
@@ -159,13 +194,18 @@ export function PosReportsView() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() =>
+              onClick={() => {
+                if (rows.length === 0) {
+                  pushToast({ title: 'Nothing to export', description: 'No daily sales rows in period.', variant: 'warning' });
+                  return;
+                }
                 downloadText(
                   toExcelTsv(rows.map((r) => ({ ...r, revenueInr: (r.total_minor / 100).toFixed(2) }))),
                   'pos-sales-report.xls',
                   'application/vnd.ms-excel',
-                )
-              }
+                );
+                pushToast({ title: 'POS Excel exported', description: `${rows.length} daily records saved.`, variant: 'success' });
+              }}
             >
               <Download className="h-3.5 w-3.5" />
               Excel

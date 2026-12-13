@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEFAULT_ROLE_PERMISSIONS, makePermissionCode } from '@retail-erp/rbac';
-import type { DefaultRoleName } from '@retail-erp/types';
+import { DEFAULT_ROLE_PERMISSIONS, makePermissionCode } from '@multi-store-retail-erp/rbac';
+import type { DefaultRoleName } from '@multi-store-retail-erp/types';
 import {
   apiFetch,
   Badge,
@@ -15,7 +15,7 @@ import {
   Input,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 import { getPermissionMatrixSummary } from '../../lib/rbac-matrix';
 
 interface RoleRecord {
@@ -79,18 +79,25 @@ export function PermissionMatrixView() {
     <div className="space-y-5">
       <Card>
         <CardHeader>
-          <CardTitle>Create Custom Employee Role</CardTitle>
+          <div>
+            <CardTitle>Create Custom Employee Role</CardTitle>
+            <p className="text-xs text-slate-500 mt-0.5">
+              All standard &amp; custom roles shown below are synced and assignable in Employees &amp; Salary.
+            </p>
+          </div>
+          <Badge variant="primary">{allRoleOptions.length} Active Roles</Badge>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleCreateCustomRole} className="flex flex-wrap items-center gap-3">
+          <form onSubmit={handleCreateCustomRole} className="flex flex-wrap items-end gap-3">
             <Input
+              label="Custom Role Name"
               required
-              placeholder="Custom Role Name (e.g. Shift Supervisor)"
+              placeholder="e.g. Shift Supervisor"
               value={customRoleName}
               onChange={(e) => setCustomRoleName(e.target.value)}
-              className="w-72"
+              containerClassName="w-72"
             />
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-slate-500 pb-2">
               Selected permissions: <strong>{customPerms.length}</strong> (click matrix cells below or submit)
             </span>
             <Button type="submit">Create Custom Role</Button>

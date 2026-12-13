@@ -15,7 +15,7 @@ import {
   Input,
   LoadingSkeleton,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 import { useAuditSessions } from '../../hooks/use-audit-sessions';
 import type { AuditSessionRow } from '../../types/audit';
 
@@ -95,13 +95,15 @@ export function AuditApprovalsView() {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="items-end">
         <CardTitle>Audit Approvals &amp; Stock Adjustment Review</CardTitle>
         <Input
+          label="Manager Review Notes"
           placeholder="Approval / rejection notes..."
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="w-64 h-8 text-xs"
+          className="h-8 text-xs"
+          containerClassName="w-64"
         />
       </CardHeader>
       <CardContent>

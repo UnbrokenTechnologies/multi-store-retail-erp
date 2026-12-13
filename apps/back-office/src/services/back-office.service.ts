@@ -1,4 +1,4 @@
-import { apiFetch } from '@retail-erp/ui';
+import { apiFetch } from '@multi-store-retail-erp/ui';
 import type { CatalogProductRow } from '../types/catalog';
 
 export async function fetchProducts(): Promise<CatalogProductRow[]> {

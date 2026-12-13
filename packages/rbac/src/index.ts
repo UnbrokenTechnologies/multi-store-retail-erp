@@ -3,7 +3,7 @@ import type {
   AuthenticatedContext,
   DefaultRoleName,
   PermissionAction,
-} from '@retail-erp/types';
+} from '@multi-store-retail-erp/types';
 
 export const PERMISSION_ACTIONS: PermissionAction[] = [
   'view',
@@ -69,9 +69,34 @@ export function makePermissionCode(module: PermissionModule, action: PermissionA
   return `${module}:${action}`;
 }
 
-export const ALL_PERMISSION_CODES: string[] = PERMISSION_MODULES.flatMap((mod) =>
-  PERMISSION_ACTIONS.map((action) => makePermissionCode(mod, action)),
-);
+export const BACKUP_RECOVERY_PERMISSION_CODES = [
+  'backup.view',
+  'backup.create',
+  'backup.download',
+  'backup.verify',
+  'backup.configure',
+  'backup.retention.manage',
+  'backup.delete',
+  'recovery.view',
+  'recovery.preview',
+  'recovery.request',
+  'recovery.approve',
+  'recovery.execute',
+  'recovery.undo',
+  'recovery.store',
+  'recovery.transaction',
+  'recovery.full_database',
+  'recovery.audit.view',
+  'maintenance.manage',
+  'sync.quarantine.review',
+] as const;
+
+export const ALL_PERMISSION_CODES: string[] = [
+  ...PERMISSION_MODULES.flatMap((mod) =>
+    PERMISSION_ACTIONS.map((action) => makePermissionCode(mod, action)),
+  ),
+  ...BACKUP_RECOVERY_PERMISSION_CODES,
+];
 
 export const COMPANY_WIDE_ROLES: ReadonlySet<string> = new Set([
   'Company Owner',
@@ -123,6 +148,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'hr.advances:approve',
     'hr.advances:reject',
     'hr.payroll:view',
+    'backup.view',
+    'recovery.view',
+    'recovery.preview',
+    'recovery.request',
+    'recovery.store',
+    'recovery.audit.view',
+    'sync.quarantine.review',
   ],
   'Store Manager': [
     'company.registers:view',
@@ -182,6 +214,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'hr.advances:create',
     'hr.advances:approve',
     'hr.payroll:view',
+    'backup.view',
+    'recovery.view',
+    'recovery.preview',
+    'recovery.request',
+    'recovery.store',
+    'sync.quarantine.review',
   ],
   'Inventory Manager': [
     'catalog.products:view',
@@ -281,6 +319,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<DefaultRoleName, string[]> = {
     'inventory.stock:view',
     'reports.audit:view',
     'reports.audit:export',
+    'recovery.view',
+    'recovery.audit.view',
   ],
   'Sales Executive': [
     'pos.billing:view',
@@ -328,7 +368,15 @@ const APP_REQUIRED_PREFIXES: Record<AppCode, string[]> = {
   'retail-pos': ['pos.', 'customers.loyalty', 'payments.transactions'],
   'back-office': ['catalog.', 'suppliers.', 'purchases.', 'inventory.', 'promotions.', 'reports.inventory'],
   'stock-audit': ['audit.', 'reports.audit'],
-  'company-admin': ['company.', 'reports.company', 'payments.reconciliation'],
+  'company-admin': [
+    'company.',
+    'reports.company',
+    'payments.reconciliation',
+    'backup.',
+    'recovery.',
+    'maintenance.',
+    'sync.quarantine',
+  ],
 };
 
 export function resolveAllowedApps(ctx: Pick<AuthenticatedContext, 'roles' | 'permissions'>): AppCode[] {

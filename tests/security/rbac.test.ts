@@ -76,4 +76,32 @@ describe('Single-Company RBAC & Store/Counter Guards', () => {
     });
     expect(apps).toEqual(['retail-pos', 'back-office', 'stock-audit', 'company-admin']);
   });
+
+  it('enforces granular backup and disaster recovery RBAC isolation across roles', () => {
+    // Cashier cannot view/download backups or request/execute central recovery
+    expect(() => assertPermission(cashierCtx, 'backup.download')).toThrow(AuthorizationError);
+    expect(() => assertPermission(cashierCtx, 'recovery.full_database')).toThrow(AuthorizationError);
+    expect(() => assertPermission(cashierCtx, 'maintenance.manage')).toThrow(AuthorizationError);
+
+    // Store Manager can only request store-level recovery and view status, never full_database execute or download
+    const storeManagerCtx: AuthenticatedContext = {
+      ...cashierCtx,
+      roles: ['Store Manager'],
+      permissions: DEFAULT_ROLE_PERMISSIONS['Store Manager'],
+    };
+    expect(() => assertPermission(storeManagerCtx, 'recovery.store')).not.toThrow();
+    expect(() => assertPermission(storeManagerCtx, 'recovery.full_database')).toThrow(AuthorizationError);
+    expect(() => assertPermission(storeManagerCtx, 'backup.download')).toThrow(AuthorizationError);
+
+    // Company Administrator has DR permissions
+    const adminCtx: AuthenticatedContext = {
+      ...cashierCtx,
+      roles: ['Company Administrator'],
+      permissions: DEFAULT_ROLE_PERMISSIONS['Company Administrator'],
+      allowedApps: ['company-admin', 'back-office', 'retail-pos', 'stock-audit'],
+    };
+    expect(() => assertPermission(adminCtx, 'backup.create')).not.toThrow();
+    expect(() => assertPermission(adminCtx, 'recovery.preview')).not.toThrow();
+    expect(() => assertPermission(adminCtx, 'maintenance.manage')).not.toThrow();
+  });
 });

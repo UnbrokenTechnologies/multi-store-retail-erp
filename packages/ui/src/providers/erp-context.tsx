@@ -1,15 +1,11 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { AppCode, AuthenticatedContext } from '@retail-erp/types';
+import type { AppCode, AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { ToastViewport, type ToastMessage } from '../components/toast-viewport';
 import { apiFetch } from '../lib/api-client';
 
-export interface ToastMessage {
-  id: string;
-  title: string;
-  description?: string;
-  variant?: 'default' | 'success' | 'warning' | 'error';
-}
+export type { ToastMessage, ToastVariant } from '../components/toast-viewport';
 
 export interface WorkspaceSelection {
   locationId: string | null;
@@ -54,10 +50,8 @@ export function ErpProvider({
 
   const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev, { ...toast, id }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    // Keep newest first and cap queue to 5 notifications to keep viewport uncluttered
+    setToasts((prev) => [{ ...toast, id }, ...prev].slice(0, 5));
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -78,7 +72,7 @@ export function ErpProvider({
     });
   }, []);
 
-  const refreshProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (rethrow: boolean) => {
     const token =
       typeof window !== 'undefined' ? window.sessionStorage.getItem('erp_access_token') : null;
     if (!token) {
@@ -100,11 +94,19 @@ export function ErpProvider({
       setError(err instanceof Error ? err.message : 'Authentication failed');
       if (typeof window !== 'undefined') {
         window.sessionStorage.removeItem('erp_access_token');
+        window.sessionStorage.removeItem('erp_refresh_token');
+      }
+      if (rethrow) {
+        throw err;
       }
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const refreshProfile = useCallback(async () => {
+    await loadProfile(false);
+  }, [loadProfile]);
 
   useEffect(() => {
     void refreshProfile();
@@ -122,10 +124,10 @@ export function ErpProvider({
           window.sessionStorage.setItem('erp_refresh_token', res.refreshToken);
         }
       }
-      await refreshProfile();
+      await loadProfile(true);
       pushToast({ title: 'Signed in', description: `Welcome back (${email})`, variant: 'success' });
     },
-    [pushToast, refreshProfile],
+    [loadProfile, pushToast],
   );
 
   const logout = useCallback(async () => {
@@ -140,8 +142,13 @@ export function ErpProvider({
       }
       setUser(null);
       setSelectionState({ locationId: null, registerId: null });
+      pushToast({
+        title: 'Signed out',
+        description: 'Your session was closed securely.',
+        variant: 'info',
+      });
     }
-  }, []);
+  }, [pushToast]);
 
   return (
     <ErpContext.Provider
@@ -163,31 +170,7 @@ export function ErpProvider({
       }}
     >
       {children}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            role="status"
-            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 shadow-lg text-sm flex items-start justify-between gap-3"
-          >
-            <div>
-              <div className="font-semibold text-slate-900 dark:text-slate-100">{t.title}</div>
-              {t.description && (
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {t.description}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(t.id)}
-              className="text-xs text-slate-400 hover:text-slate-600"
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </div>
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </ErpContext.Provider>
   );
 }

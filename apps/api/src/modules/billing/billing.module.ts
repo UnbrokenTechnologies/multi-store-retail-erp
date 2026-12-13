@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Module, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { calculateInvoiceTotals } from '@retail-erp/billing-engine';
-import type { AuthenticatedContext } from '@retail-erp/types';
+import { calculateInvoiceTotals } from '@multi-store-retail-erp/billing-engine';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { MaintenanceService } from '../../common/maintenance.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import { resolveLocationAccess, resolveTenantId, unwrapSupabase } from '../../common/tenant-db.helper';
@@ -34,7 +35,10 @@ const CloseCashSessionSchema = z.object({
 @ApiBearerAuth()
 @Controller('pos')
 export class BillingController {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly maintenanceService: MaintenanceService,
+  ) {}
 
   @Get('catalog')
   @RequirePermissions('pos.billing:view')
@@ -47,7 +51,7 @@ export class BillingController {
     const [variantsRes, stockRes, barcodesRes, overrideRes] = await Promise.all([
       db
         .from('product_variants')
-        .select('id, product_id, sku, selling_price, attributes, products(id, name, hsn, active, categories(name), tax_rates(rate))')
+        .select('id, product_id, sku, selling_price, attributes, products(id, name, hsn, active, brands(name), categories(name), tax_rates(rate))')
         .eq('tenant_id', tid),
       locationId
         ? db.from('stock_balances').select('variant_id, quantity').eq('tenant_id', tid).eq('location_id', locationId)
@@ -80,6 +84,7 @@ export class BillingController {
           name?: string;
           hsn?: string | null;
           active?: boolean;
+          brands?: { name?: string } | null;
           categories?: { name?: string } | null;
           tax_rates?: { rate?: number } | null;
         } | null;
@@ -88,13 +93,20 @@ export class BillingController {
         return {
           variantId: v.id,
           productId: v.product_id,
+          productCode: (attrs.productCode as string | null) ?? null,
           sku: v.sku,
           barcode: barcodeMap.get(v.id as string) ?? null,
           name: prod?.name ?? v.sku,
-          categoryName: prod?.categories?.name ?? 'General',
+          brandName: prod?.brands?.name ?? (attrs.brandName as string | null) ?? null,
+          categoryName: prod?.categories?.name ?? (attrs.categoryName as string | null) ?? 'General',
+          subCategory: (attrs.subCategory as string | null) ?? null,
+          collection: (attrs.collection as string | null) ?? null,
+          gender: (attrs.gender as string | null) ?? null,
+          size: (attrs.size as string | null) ?? null,
           hsn: prod?.hsn ?? null,
+          mrpMinor: Number(attrs.mrpMinor ?? Math.round(Number(v.selling_price) * 100)),
           sellingPriceMinor: ov?.sellingPriceMinor ?? Math.round(Number(v.selling_price) * 100),
-          taxRatePercent: Number(prod?.tax_rates?.rate ?? 0),
+          taxRatePercent: Number(prod?.tax_rates?.rate ?? attrs.gstRatePercent ?? 0),
           taxInclusive: attrs.taxInclusive !== false,
           availableStock: stockMap.get(v.id as string) ?? 0,
         };
@@ -134,6 +146,7 @@ export class BillingController {
   ) {
     const tid = resolveTenantId(user);
     resolveLocationAccess(user, body.locationId);
+    await this.maintenanceService.assertWritable({ tenantId: tid, locationId: body.locationId, operation: 'hold_bill' });
     return unwrapSupabase(
       await this.supabaseService.admin
         .from('held_bills')
@@ -168,6 +181,7 @@ export class BillingController {
     @Body(new ZodValidationPipe(OpenCashSessionSchema)) body: z.infer<typeof OpenCashSessionSchema>,
   ) {
     const tid = resolveTenantId(user);
+    await this.maintenanceService.assertWritable({ tenantId: tid, registerId: body.registerId, operation: 'open_cash_shift' });
     return unwrapSupabase(
       await this.supabaseService.admin
         .from('cash_sessions')
@@ -191,6 +205,7 @@ export class BillingController {
     @Body(new ZodValidationPipe(CashMovementSchema)) body: z.infer<typeof CashMovementSchema>,
   ) {
     const tid = resolveTenantId(user);
+    await this.maintenanceService.assertWritable({ tenantId: tid, operation: 'cash_movement' });
     return unwrapSupabase(
       await this.supabaseService.admin
         .from('cash_movements')
@@ -214,6 +229,7 @@ export class BillingController {
     @Body(new ZodValidationPipe(CloseCashSessionSchema)) body: z.infer<typeof CloseCashSessionSchema>,
   ) {
     const tid = resolveTenantId(user);
+    await this.maintenanceService.assertWritable({ tenantId: tid, operation: 'close_cash_shift' });
     const db = this.supabaseService.admin;
     const session = unwrapSupabase(
       await db.from('cash_sessions').select('*').eq('tenant_id', tid).eq('id', body.sessionId).single(),

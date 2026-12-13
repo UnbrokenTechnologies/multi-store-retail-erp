@@ -1,4 +1,4 @@
-import { multiplyQuantityMinor } from '@retail-erp/utils';
+import { multiplyQuantityMinor } from '@multi-store-retail-erp/utils';
 
 export type PurchaseOrderStatus =
   | 'draft'

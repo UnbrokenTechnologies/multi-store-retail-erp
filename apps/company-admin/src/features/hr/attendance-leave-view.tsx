@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
+import { getFinancialYearBounds } from '@multi-store-retail-erp/utils';
 import {
   apiFetch,
   Badge,
@@ -16,7 +17,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface EmployeeRow {
   id: string;
@@ -52,6 +53,7 @@ export function AttendanceLeaveView() {
 
   const today = new Date().toISOString().slice(0, 10);
   const currentMonth = today.slice(0, 7);
+  const activeFy = getFinancialYearBounds(new Date(), 4);
 
   const employeesQuery = useQuery({
     queryKey: ['employees-list'],
@@ -62,8 +64,19 @@ export function AttendanceLeaveView() {
     queryFn: () => apiFetch<AttendanceRow[]>(`/hr/attendance?month=${currentMonth}`),
   });
   const leavesQuery = useQuery({
-    queryKey: ['hr-leaves'],
-    queryFn: () => apiFetch<LeaveRow[]>('/hr/leaves'),
+    queryKey: ['hr-leaves', activeFy.fyStartYear],
+    queryFn: () => apiFetch<LeaveRow[]>(`/hr/leaves?fyStartYear=${activeFy.fyStartYear}`),
+  });
+  const leaveBalancesQuery = useQuery({
+    queryKey: ['hr-leave-balances', activeFy.fyStartYear],
+    queryFn: () =>
+      apiFetch<{
+        balances: Array<{
+          employeeId: string;
+          used: { annual: number; sick: number; casual: number; unpaid: number };
+          remaining: { annual: number; sick: number; casual: number };
+        }>;
+      }>(`/hr/leaves/fy-balances?fyStartYear=${activeFy.fyStartYear}`),
   });
 
   const empNameById = new Map(
@@ -135,6 +148,7 @@ export function AttendanceLeaveView() {
       await apiFetch(`/hr/leaves/${id}/decision`, { method: 'PATCH', body: { decision } });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['hr-leaves'] }),
+        qc.invalidateQueries({ queryKey: ['hr-leave-balances'] }),
         qc.invalidateQueries({ queryKey: ['hr-attendance'] }),
       ]);
       pushToast({ title: `Leave ${decision}`, variant: 'success' });
@@ -210,12 +224,13 @@ export function AttendanceLeaveView() {
             <CardTitle>Mark Daily Attendance</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={markAttendance} className="grid grid-cols-2 md:grid-cols-3 gap-2">
+            <form onSubmit={markAttendance} className="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
               <Select
+                label="Employee"
                 aria-label="Attendance employee"
                 value={attEmpId || employeesQuery.data?.[0]?.id || ''}
                 onChange={(e) => setAttEmpId(e.target.value)}
-                className="col-span-2 md:col-span-2"
+                containerClassName="col-span-2"
               >
                 {(employeesQuery.data ?? []).map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -223,8 +238,8 @@ export function AttendanceLeaveView() {
                   </option>
                 ))}
               </Select>
-              <Input type="date" required value={attDate} onChange={(e) => setAttDate(e.target.value)} />
-              <Select aria-label="Attendance status" value={attStatus} onChange={(e) => setAttStatus(e.target.value)}>
+              <Input label="Work Date" type="date" required value={attDate} onChange={(e) => setAttDate(e.target.value)} />
+              <Select label="Attendance Status" aria-label="Attendance status" value={attStatus} onChange={(e) => setAttStatus(e.target.value)}>
                 <option value="present">Present</option>
                 <option value="half_day">Half Day</option>
                 <option value="absent">Absent (LOP)</option>
@@ -233,9 +248,9 @@ export function AttendanceLeaveView() {
                 <option value="holiday">Holiday</option>
                 <option value="weekly_off">Weekly Off</option>
               </Select>
-              <Input placeholder="In (09:30)" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} />
-              <Input placeholder="Out (18:30)" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} />
-              <Input type="number" min="0" placeholder="OT Minutes" value={otMins} onChange={(e) => setOtMins(e.target.value)} />
+              <Input label="Check-In" placeholder="09:30" value={checkIn} onChange={(e) => setCheckIn(e.target.value)} />
+              <Input label="Check-Out" placeholder="18:30" value={checkOut} onChange={(e) => setCheckOut(e.target.value)} />
+              <Input label="Overtime (mins)" type="number" min="0" placeholder="0" value={otMins} onChange={(e) => setOtMins(e.target.value)} />
               <Button type="submit" className="col-span-2">Save Attendance</Button>
             </form>
           </CardContent>
@@ -246,8 +261,9 @@ export function AttendanceLeaveView() {
             <CardTitle>Leave Request</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={submitLeave} className="grid grid-cols-2 gap-2">
+            <form onSubmit={submitLeave} className="grid grid-cols-2 gap-3 items-end">
               <Select
+                label="Employee"
                 aria-label="Leave employee"
                 value={leaveEmpId || employeesQuery.data?.[0]?.id || ''}
                 onChange={(e) => setLeaveEmpId(e.target.value)}
@@ -258,15 +274,15 @@ export function AttendanceLeaveView() {
                   </option>
                 ))}
               </Select>
-              <Select aria-label="Leave type" value={leaveType} onChange={(e) => setLeaveType(e.target.value as 'annual' | 'sick' | 'casual' | 'unpaid')}>
+              <Select label="Leave Type" aria-label="Leave type" value={leaveType} onChange={(e) => setLeaveType(e.target.value as 'annual' | 'sick' | 'casual' | 'unpaid')}>
                 <option value="casual">Casual Leave (Paid)</option>
                 <option value="sick">Sick Leave (Paid)</option>
                 <option value="annual">Annual Leave (Paid)</option>
                 <option value="unpaid">Unpaid Leave (LOP)</option>
               </Select>
-              <Input type="date" required value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-              <Input type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
-              <Input required placeholder="Reason for leave" value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} className="col-span-2" />
+              <Input label="From Date" type="date" required value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+              <Input label="To Date" type="date" required value={toDate} onChange={(e) => setToDate(e.target.value)} />
+              <Input label="Leave Reason" required placeholder="Reason for leave" value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} containerClassName="col-span-2" />
               <Button type="submit" className="col-span-2">Submit Leave Request</Button>
             </form>
           </CardContent>
@@ -275,7 +291,50 @@ export function AttendanceLeaveView() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Leave Requests Queue</CardTitle>
+          <CardTitle>Leave Balances ({activeFy.label} · Apr–Mar)</CardTitle>
+          <Badge variant="primary">
+            {activeFy.startDate} to {activeFy.endDate}
+          </Badge>
+        </CardHeader>
+        <CardContent>
+          {(leaveBalancesQuery.data?.balances ?? []).length === 0 ? (
+            <div className="text-xs text-slate-500">
+              Configure employee salary structures to track Apr–Mar leave quotas.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              {(leaveBalancesQuery.data?.balances ?? []).map((b) => (
+                <div
+                  key={b.employeeId}
+                  className="rounded-lg border border-[#E2E8F0] dark:border-slate-800 p-3 bg-slate-50/50 dark:bg-slate-900/40"
+                >
+                  <div className="font-semibold text-[#0F172A] dark:text-slate-100 mb-1.5">
+                    {empNameById.get(b.employeeId) ?? b.employeeId.slice(0, 8)}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 tabular-nums">
+                    <div>
+                      <span className="text-slate-500 block">Annual</span>
+                      <strong>{b.remaining.annual}</strong> left ({b.used.annual} used)
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Sick</span>
+                      <strong>{b.remaining.sick}</strong> left ({b.used.sick} used)
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Casual</span>
+                      <strong>{b.remaining.casual}</strong> left ({b.used.casual} used)
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Leave Requests Queue ({activeFy.label})</CardTitle>
         </CardHeader>
         <CardContent>
           <DataTable data={leavesQuery.data ?? []} columns={leaveColumns} />

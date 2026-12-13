@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { LoginSchema } from '@retail-erp/validation';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { LoginSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { AppCacheService } from '../../common/app-cache.service';
 import { Public } from '../../common/permissions.decorator';
 import { ZodValidationPipe } from '../../common/zod-validation.pipe';
 import { AuthService } from './auth.service';
@@ -22,7 +23,10 @@ const ResetSchema = z.object({ email: z.string().email() });
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly cache: AppCacheService,
+  ) {}
 
   @Public()
   @Post('login')
@@ -48,7 +52,11 @@ export class AuthController {
   @ApiBearerAuth()
   @Post('logout')
   @ApiOperation({ summary: 'Revoke current Supabase session' })
-  logout(@Req() req: { accessToken?: string }) {
+  logout(@CurrentUser() user: AuthenticatedContext, @Req() req: { accessToken?: string }) {
+    this.cache.invalidatePrefix('auth:ctx:');
+    if (user?.userId) {
+      this.cache.invalidatePrefix(`auth:ctx:`);
+    }
     return this.authService.logout(req.accessToken);
   }
 

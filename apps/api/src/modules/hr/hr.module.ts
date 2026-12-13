@@ -20,17 +20,19 @@ import {
   type LeaveType,
   type MonthlyPayrollCalculation,
   type SalaryStructureInput,
-} from '@retail-erp/payroll-engine';
-import { isCompanyWideRole } from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
+} from '@multi-store-retail-erp/payroll-engine';
+import { isCompanyWideRole } from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { getFinancialYearBounds, isDateInFinancialYear } from '@multi-store-retail-erp/utils';
 import {
   AdvanceRequestSchema,
   AttendanceMarkSchema,
   LeaveRequestSchema,
   PayrollRunSchema,
   SalaryStructureSchema,
-} from '@retail-erp/validation';
+} from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
+import { AppCacheService } from '../../common/app-cache.service';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
@@ -76,6 +78,7 @@ interface StoredPayslip {
   id: string;
   payrollRunId: string;
   payslipNo: string;
+  financialYear?: string;
   employeeId: string;
   employeeCode: string;
   employeeName: string;
@@ -89,6 +92,7 @@ interface StoredPayslip {
 
 interface StoredPayrollRun {
   id: string;
+  financialYear?: string;
   year: number;
   month: number;
   status: 'draft' | 'approved' | 'paid';
@@ -122,22 +126,28 @@ function enumerateDates(fromDate: string, toDate: string): string[] {
 @ApiBearerAuth()
 @Controller('hr')
 export class HrController {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly cache: AppCacheService,
+  ) {}
 
   private async readBucket<T>(tid: string, key: string, fallback: T): Promise<T> {
-    const { data } = await this.supabaseService.admin
-      .from('settings')
-      .select('value')
-      .eq('tenant_id', tid)
-      .eq('key', key)
-      .maybeSingle();
-    return (data?.value as T) ?? fallback;
+    return this.cache.getOrLoad(`hr:bucket:${tid}:${key}`, 20_000, async () => {
+      const { data } = await this.supabaseService.admin
+        .from('settings')
+        .select('value')
+        .eq('tenant_id', tid)
+        .eq('key', key)
+        .maybeSingle();
+      return (data?.value as T) ?? fallback;
+    });
   }
 
   private async writeBucket(tid: string, key: string, value: unknown): Promise<void> {
     await this.supabaseService.admin
       .from('settings')
       .upsert({ tenant_id: tid, key, value }, { onConflict: 'tenant_id,key' });
+    this.cache.invalidate(`hr:bucket:${tid}:${key}`);
   }
 
   @Get('salary-structures')
@@ -243,8 +253,11 @@ export class HrController {
 
   @Get('leaves')
   @RequirePermissions('hr.leave:view', 'company.employees:view')
-  @ApiOperation({ summary: 'List leave requests and annual/sick/casual leave usage' })
-  async listLeaves(@CurrentUser() user: AuthenticatedContext) {
+  @ApiOperation({ summary: 'List leave requests (optionally filtered by April–March fyStartYear)' })
+  async listLeaves(
+    @CurrentUser() user: AuthenticatedContext,
+    @Query('fyStartYear') fyStartYear?: string,
+  ) {
     const tid = resolveTenantId(user);
     const bucket = await this.readBucket<{ items: StoredLeaveRequest[] }>(tid, 'hr.leave_requests', {
       items: [],
@@ -254,9 +267,68 @@ export class HrController {
       user.permissions.includes('hr.leave:approve') ||
       user.permissions.includes('hr.payroll:create');
 
-    return canViewAll
+    const scoped = canViewAll
       ? bucket.items
       : bucket.items.filter((l) => l.employeeId === user.employeeId);
+
+    if (fyStartYear && /^\d{4}$/.test(fyStartYear)) {
+      const targetFy = Number(fyStartYear);
+      return scoped.filter((l) => isDateInFinancialYear(l.fromDate, targetFy, 4));
+    }
+    return scoped;
+  }
+
+  @Get('leaves/fy-balances')
+  @RequirePermissions('hr.leave:view', 'company.employees:view')
+  @ApiOperation({ summary: 'Get employee leave quotas and Apr–Mar Financial Year leave balances' })
+  async leaveBalances(
+    @CurrentUser() user: AuthenticatedContext,
+    @Query('fyStartYear') fyStartYear?: string,
+  ) {
+    const tid = resolveTenantId(user);
+    const fy =
+      fyStartYear && /^\d{4}$/.test(fyStartYear)
+        ? getFinancialYearBounds(Number(fyStartYear), 4)
+        : getFinancialYearBounds(new Date(), 4);
+
+    const [structures, leaveBucket] = await Promise.all([
+      this.readBucket<Record<string, SalaryStructureInput>>(tid, 'hr.salary_structures', {}),
+      this.readBucket<{ items: StoredLeaveRequest[] }>(tid, 'hr.leave_requests', { items: [] }),
+    ]);
+
+    const approvedInFy = leaveBucket.items.filter(
+      (l) => l.status === 'approved' && isDateInFinancialYear(l.fromDate, fy.fyStartYear, 4),
+    );
+    const canViewAll =
+      isCompanyWideRole(user) ||
+      user.permissions.includes('hr.leave:approve') ||
+      user.permissions.includes('hr.payroll:create');
+
+    const targetIds = canViewAll ? Object.keys(structures) : [user.employeeId].filter((id) => Boolean(structures[id]));
+    return {
+      financialYear: fy,
+      balances: targetIds.map((empId) => {
+        const s = structures[empId];
+        const used = { annual: 0, sick: 0, casual: 0, unpaid: 0 };
+        for (const l of approvedInFy) {
+          if (l.employeeId === empId) {
+            used[l.leaveType] += l.daysCount;
+          }
+        }
+        const annualQuota = s?.annualLeaveQuota ?? 12;
+        const sickQuota = s?.sickLeaveQuota ?? 6;
+        const casualQuota = s?.casualLeaveQuota ?? 6;
+        return {
+          employeeId: empId,
+          used,
+          remaining: {
+            annual: Math.max(0, annualQuota - used.annual),
+            sick: Math.max(0, sickQuota - used.sick),
+            casual: Math.max(0, casualQuota - used.casual),
+          },
+        };
+      }),
+    };
   }
 
   @Post('leaves')
@@ -520,9 +592,11 @@ export class HrController {
       );
     }
 
+    const fy = getFinancialYearBounds(new Date(Date.UTC(body.year, body.month - 1, 1)), 4);
     const runId = crypto.randomUUID();
     const run: StoredPayrollRun = {
       id: runId,
+      financialYear: fy.label,
       year: body.year,
       month: body.month,
       status: 'draft',
@@ -538,7 +612,8 @@ export class HrController {
     const nextSlips: StoredPayslip[] = preview.items.map((item, idx) => ({
       id: crypto.randomUUID(),
       payrollRunId: runId,
-      payslipNo: `PAY-${body.year}${String(body.month).padStart(2, '0')}-${String(idx + 1).padStart(3, '0')}`,
+      payslipNo: `PAY/${fy.shortLabel}/${String(body.month).padStart(2, '0')}-${String(idx + 1).padStart(3, '0')}`,
+      financialYear: fy.label,
       employeeId: item.employeeId,
       employeeCode: item.employeeCode,
       employeeName: item.employeeName,

@@ -1,6 +1,6 @@
-import { calculateGstBreakdown, isInterstateSupply, summarizeTaxByHsn, type HsnTaxSummaryRow } from '@retail-erp/tax-engine';
-import type { GstBreakdown, InvoiceType } from '@retail-erp/types';
-import { multiplyQuantityMinor, roundToNearestRupeeMinor } from '@retail-erp/utils';
+import { calculateGstBreakdown, isInterstateSupply, summarizeTaxByHsn, type HsnTaxSummaryRow } from '@multi-store-retail-erp/tax-engine';
+import type { GstBreakdown, InvoiceType } from '@multi-store-retail-erp/types';
+import { multiplyQuantityMinor, roundToNearestRupeeMinor } from '@multi-store-retail-erp/utils';
 
 export { calculateGstBreakdown };
 

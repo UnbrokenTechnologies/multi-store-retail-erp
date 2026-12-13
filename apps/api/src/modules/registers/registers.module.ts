@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { isCompanyWideRole } from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { CreateRegisterSchema } from '@retail-erp/validation';
+import { isCompanyWideRole } from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { CreateRegisterSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { AppCacheService } from '../../common/app-cache.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import { resolveLocationAccess, resolveTenantId, unwrapSupabase } from '../../common/tenant-db.helper';
@@ -22,44 +23,49 @@ const UpdateRegisterMetaSchema = z.object({
 @ApiBearerAuth()
 @Controller('registers')
 export class RegistersController {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly cache: AppCacheService,
+  ) {}
 
   @Get()
   @RequirePermissions('company.locations:view', 'company.registers:view', 'pos.billing:view')
   @ApiOperation({ summary: 'List billing counters with printer/EDC/cashier metadata' })
   async list(@CurrentUser() user: AuthenticatedContext, @Query('locationId') locationId?: string) {
     const tid = resolveTenantId(user);
-    const db = this.supabaseService.admin;
-    let q = db.from('registers').select('*').eq('tenant_id', tid).order('created_at', { ascending: true });
     if (locationId) {
       resolveLocationAccess(user, locationId);
-      q = q.eq('location_id', locationId);
-    }
-    const [regsRes, metaRes, seqRes] = await Promise.all([
-      q,
-      db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'register.metadata').maybeSingle(),
-      db.from('document_sequences').select('*').eq('tenant_id', tid),
-    ]);
-
-    const regs = unwrapSupabase(regsRes, 'List registers');
-    const metaMap = (metaRes.data?.value ?? {}) as Record<string, Record<string, unknown>>;
-    const seqMap = new Map<string, Array<{ document_type: string; next_value: number }>>();
-    for (const seq of seqRes.data ?? []) {
-      const rid = seq.register_id as string;
-      const list = seqMap.get(rid) ?? [];
-      list.push({ document_type: seq.document_type as string, next_value: Number(seq.next_value) });
-      seqMap.set(rid, list);
     }
 
-    const visible = isCompanyWideRole(user)
-      ? regs
-      : regs.filter((r) => user.locationIds.includes(r.location_id as string));
+    const enriched = await this.cache.getOrLoad(`registers:${tid}`, 30_000, async () => {
+      const db = this.supabaseService.admin;
+      const [regsRes, metaRes, seqRes] = await Promise.all([
+        db.from('registers').select('*').eq('tenant_id', tid).order('created_at', { ascending: true }),
+        db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'register.metadata').maybeSingle(),
+        db.from('document_sequences').select('*').eq('tenant_id', tid),
+      ]);
 
-    return visible.map((r) => ({
-      ...r,
-      metadata: metaMap[r.id as string] ?? { active: true },
-      sequences: seqMap.get(r.id as string) ?? [],
-    }));
+      const regs = unwrapSupabase(regsRes, 'List registers');
+      const metaMap = (metaRes.data?.value ?? {}) as Record<string, Record<string, unknown>>;
+      const seqMap = new Map<string, Array<{ document_type: string; next_value: number }>>();
+      for (const seq of seqRes.data ?? []) {
+        const rid = seq.register_id as string;
+        const list = seqMap.get(rid) ?? [];
+        list.push({ document_type: seq.document_type as string, next_value: Number(seq.next_value) });
+        seqMap.set(rid, list);
+      }
+
+      return regs.map((r) => ({
+        ...r,
+        metadata: metaMap[r.id as string] ?? { active: true },
+        sequences: seqMap.get(r.id as string) ?? [],
+      }));
+    });
+
+    return enriched.filter((r) => {
+      if (locationId && r.location_id !== locationId) return false;
+      return isCompanyWideRole(user) || user.locationIds.includes(r.location_id as string);
+    });
   }
 
   @Post()
@@ -106,6 +112,9 @@ export class RegistersController {
         .upsert({ tenant_id: tid, key: 'register.metadata', value: metaMap }, { onConflict: 'tenant_id,key' });
     }
 
+    this.cache.invalidate(`registers:${tid}`);
+    this.cache.invalidate(`tenant:topology:${tid}`);
+    this.cache.invalidatePrefix(`auth:ctx:${tid}:`);
     return reg;
   }
 
@@ -139,6 +148,7 @@ export class RegistersController {
       .from('settings')
       .upsert({ tenant_id: tid, key: 'register.metadata', value: metaMap }, { onConflict: 'tenant_id,key' });
 
+    this.cache.invalidate(`registers:${tid}`);
     return { ...reg, metadata: metaMap[id] };
   }
 }

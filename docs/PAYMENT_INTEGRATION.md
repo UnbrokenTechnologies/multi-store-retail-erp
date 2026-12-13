@@ -1,7 +1,7 @@
 # Payment Engine & Provider Integration Architecture
 
 ## 1. Supported Providers & Modes
-The `@retail-erp/payment-engine` package implements a provider-independent adapter layer (`PaymentProviderAdapter`) for:
+The `@multi-store-retail-erp/payment-engine` package implements a provider-independent adapter layer (`PaymentProviderAdapter`) for:
 - `razorpay`
 - `phonepe`
 - `paytm`

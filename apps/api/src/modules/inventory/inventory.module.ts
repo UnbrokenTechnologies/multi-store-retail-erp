@@ -1,10 +1,11 @@
 import { Body, ConflictException, Controller, Get, Injectable, Module, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { isCompanyWideRole } from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { StockMovementRequestSchema } from '@retail-erp/validation';
+import { isCompanyWideRole } from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { StockMovementRequestSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { MaintenanceService } from '../../common/maintenance.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import { resolveLocationAccess, resolveTenantId, unwrapSupabase } from '../../common/tenant-db.helper';
@@ -90,6 +91,7 @@ export class InventoryController {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly inventoryService: InventoryService,
+    private readonly maintenanceService: MaintenanceService,
   ) {}
 
   @Get('balances')
@@ -138,6 +140,11 @@ export class InventoryController {
   ) {
     const tid = resolveTenantId(user);
     resolveLocationAccess(user, body.locationId);
+    await this.maintenanceService.assertWritable({
+      tenantId: tid,
+      locationId: body.locationId,
+      operation: `Inventory ${body.kind}`,
+    });
     if (body.kind === 'transfer') {
       if (!body.destinationLocationId || body.destinationLocationId === body.locationId) {
         throw new ConflictException('Valid distinct destinationLocationId is required for transfer');

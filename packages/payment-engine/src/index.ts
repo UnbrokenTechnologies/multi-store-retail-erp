@@ -4,8 +4,8 @@ import type {
   PaymentMethod,
   PaymentOrderStatus,
   PaymentProviderCode,
-} from '@retail-erp/types';
-import { assertSafeIntegerMinor, generateIdempotencyKey } from '@retail-erp/utils';
+} from '@multi-store-retail-erp/types';
+import { assertSafeIntegerMinor, generateIdempotencyKey } from '@multi-store-retail-erp/utils';
 
 export const SUPPORTED_PAYMENT_PROVIDERS: PaymentProviderCode[] = [
   'razorpay',

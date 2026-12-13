@@ -49,7 +49,7 @@ multi-store-retail-erp/
    - Creating additional companies or tenants is blocked at both API (`403 Forbidden`) and database (`trg_single_company_guard`) levels.
    - `JwtAuthGuard` verifies Supabase Auth JWTs, resolves the active employee record, and never trusts frontend-supplied company IDs, tenant IDs, roles, or store permissions.
 2. **Exact Integer Minor-Unit Accounting**:
-   - All monetary values are calculated in integer paise in `@retail-erp/utils`, `@retail-erp/tax-engine`, `@retail-erp/billing-engine`, `@retail-erp/payment-engine`, and `@retail-erp/promotion-engine`.
+   - All monetary values are calculated in integer paise in `@multi-store-retail-erp/utils`, `@multi-store-retail-erp/tax-engine`, `@multi-store-retail-erp/billing-engine`, `@multi-store-retail-erp/payment-engine`, and `@multi-store-retail-erp/promotion-engine`.
 3. **Atomic Inventory & Store-to-Store Transfer Ledger**:
    - Store balances are independent under a shared centralized product catalog with store-specific pricing and availability overrides.
    - Transfers follow the full workflow (`draft -> pending_approval -> approved/reserved -> dispatched -> in_transit -> partially_received -> received / rejected / cancelled`).

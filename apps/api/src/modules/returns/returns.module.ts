@@ -1,9 +1,10 @@
 import { BadRequestException, Body, Controller, Get, Module, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { CreateReturnSchema } from '@retail-erp/validation';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { CreateReturnSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { MaintenanceService } from '../../common/maintenance.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import { resolveLocationAccess, resolveTenantId, unwrapSupabase } from '../../common/tenant-db.helper';
@@ -17,6 +18,7 @@ export class ReturnsController {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly inventoryService: InventoryService,
+    private readonly maintenanceService: MaintenanceService,
   ) {}
 
   @Get()
@@ -43,6 +45,7 @@ export class ReturnsController {
   ) {
     const tid = resolveTenantId(user);
     resolveLocationAccess(user, body.locationId);
+    await this.maintenanceService.assertWritable({ tenantId: tid, locationId: body.locationId, operation: 'sales_return' });
     const db = this.supabaseService.admin;
 
     const invoiceItems = unwrapSupabase(

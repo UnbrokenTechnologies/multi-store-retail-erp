@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ArrowLeftRight, BarChart3, Boxes, Package, Percent, ShoppingCart, Truck } from 'lucide-react';
-import { ErpShell, LoadingSkeleton, LoginScreen, useErp, type NavItem } from '@retail-erp/ui';
+import { ErpShell, LoadingSkeleton, LoginScreen, useErp, type NavItem } from '@multi-store-retail-erp/ui';
 import { CatalogView } from '../features/catalog/catalog-view';
 import { ProductCreateForm } from '../features/catalog/product-create-form';
 import { SuppliersView } from '../features/suppliers/suppliers-view';

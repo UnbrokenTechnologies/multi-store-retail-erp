@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Module, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { getPaymentProviderAdapter } from '@retail-erp/payment-engine';
-import type { AuthenticatedContext, PaymentExecutionMode, PaymentProviderCode } from '@retail-erp/types';
+import { getPaymentProviderAdapter } from '@multi-store-retail-erp/payment-engine';
+import type { AuthenticatedContext, PaymentExecutionMode, PaymentProviderCode } from '@multi-store-retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';

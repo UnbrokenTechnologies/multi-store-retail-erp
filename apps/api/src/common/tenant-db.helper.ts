@@ -3,8 +3,8 @@ import {
   assertLocationAccess,
   assertRegisterAccess,
   assertSingleCompanyScope,
-} from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
+} from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
 
 const internalTenantMap = new WeakMap<AuthenticatedContext, string>();
 

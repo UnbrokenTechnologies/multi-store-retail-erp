@@ -1,4 +1,4 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 @source "../../../../packages/ui/src";
-@import "@retail-erp/ui/tokens.css";
+@import "@multi-store-retail-erp/ui/tokens.css";

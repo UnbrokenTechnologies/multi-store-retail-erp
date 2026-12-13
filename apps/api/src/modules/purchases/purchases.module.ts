@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Module, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { assertPoTransition, evaluateGoodsReceiptProgress, type PurchaseOrderStatus } from '@retail-erp/purchase-engine';
-import type { AuthenticatedContext } from '@retail-erp/types';
+import { assertPoTransition, evaluateGoodsReceiptProgress, type PurchaseOrderStatus } from '@multi-store-retail-erp/purchase-engine';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { MaintenanceService } from '../../common/maintenance.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import { resolveLocationAccess, resolveTenantId, unwrapSupabase } from '../../common/tenant-db.helper';
@@ -62,6 +63,7 @@ export class PurchasesController {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly inventoryService: InventoryService,
+    private readonly maintenanceService: MaintenanceService,
   ) {}
 
   @Get('orders')
@@ -89,6 +91,11 @@ export class PurchasesController {
   ) {
     const tid = resolveTenantId(user);
     resolveLocationAccess(user, body.locationId);
+    await this.maintenanceService.assertWritable({
+      tenantId: tid,
+      locationId: body.locationId,
+      operation: 'Purchase order creation',
+    });
     const db = this.supabaseService.admin;
     const po = unwrapSupabase(
       await db
@@ -148,6 +155,11 @@ export class PurchasesController {
   ) {
     const tid = resolveTenantId(user);
     resolveLocationAccess(user, body.locationId);
+    await this.maintenanceService.assertWritable({
+      tenantId: tid,
+      locationId: body.locationId,
+      operation: 'Goods receipt posting',
+    });
     const db = this.supabaseService.admin;
 
     const po = unwrapSupabase(

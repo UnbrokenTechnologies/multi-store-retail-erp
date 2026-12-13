@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/ui",
+  "name": "@multi-store-retail-erp/ui",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -15,9 +15,9 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@retail-erp/config": "*",
-    "@retail-erp/types": "*",
-    "@retail-erp/utils": "*",
+    "@multi-store-retail-erp/config": "*",
+    "@multi-store-retail-erp/types": "*",
+    "@multi-store-retail-erp/utils": "*",
     "@tanstack/react-table": "^8.21.3",
     "clsx": "^2.1.1",
     "framer-motion": "^12.9.2",

@@ -15,7 +15,7 @@ import {
   Input,
   LoadingSkeleton,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface WarehouseRow {
   id: string;
@@ -78,16 +78,18 @@ export function WarehousesView() {
           <CardTitle>Add Optional Warehouse or Stockroom</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={createWarehouse} className="grid grid-cols-1 md:grid-cols-3 gap-2">
+          <form onSubmit={createWarehouse} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
             <Input
+              label="Warehouse / Stockroom Name"
               required
-              placeholder="Warehouse / Stockroom Name"
+              placeholder="Central Warehouse"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
             <Input
+              label="Unique Code"
               required
-              placeholder="Unique Code (WH-01)"
+              placeholder="WH-01"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
             />

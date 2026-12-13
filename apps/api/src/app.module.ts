@@ -6,6 +6,7 @@ import { JwtAuthGuard } from './common/auth.guard';
 import { PermissionsGuard } from './common/permissions.guard';
 import { ActivityLogsModule } from './modules/activity-logs/activity-logs.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { BackupModule } from './modules/backup/backup.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { BrandsModule } from './modules/brands/brands.module';
 import { CategoriesModule } from './modules/categories/categories.module';
@@ -24,6 +25,7 @@ import { PermissionsModule } from './modules/permissions/permissions.module';
 import { ProductsModule } from './modules/products/products.module';
 import { PromotionsModule } from './modules/promotions/promotions.module';
 import { PurchasesModule } from './modules/purchases/purchases.module';
+import { RecoveryModule } from './modules/recovery/recovery.module';
 import { ReconciliationModule } from './modules/reconciliation/reconciliation.module';
 import { RefundsModule } from './modules/refunds/refunds.module';
 import { RegistersModule } from './modules/registers/registers.module';
@@ -88,6 +90,8 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ReportsModule,
     DevicesModule,
     SynchronizationModule,
+    BackupModule,
+    RecoveryModule,
     SettingsModule,
     ActivityLogsModule,
   ],

@@ -1,5 +1,5 @@
-import type { GstBreakdown } from '@retail-erp/types';
-import { assertSafeIntegerMinor, getFinancialYearLabel } from '@retail-erp/utils';
+import type { GstBreakdown } from '@multi-store-retail-erp/types';
+import { assertSafeIntegerMinor, getFinancialYearLabel } from '@multi-store-retail-erp/utils';
 
 export const INDIAN_GST_SLABS = [0, 0.25, 3, 5, 12, 18, 28] as const;
 

@@ -16,11 +16,12 @@ export function Button({
   ...props
 }: ButtonProps) {
   const variants = {
-    primary: 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border border-transparent shadow-xs',
+    primary:
+      'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border border-[#2563EB] shadow-[0_1px_2px_rgba(37,99,235,0.22)]',
     secondary:
       'bg-[#0F172A] hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 border border-transparent shadow-xs',
     outline:
-      'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-[#E2E8F0] dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800',
+      'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border border-[#CBD5E1] dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-[0_1px_1px_rgba(15,23,42,0.03)]',
     danger: 'bg-[#DC2626] hover:bg-red-700 text-white border border-transparent shadow-xs',
     ghost: 'bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200',
   };
@@ -49,7 +50,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-lg border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs',
+        'rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_1px_3px_0_rgba(15,23,42,0.05),0_1px_2px_-1px_rgba(15,23,42,0.04)]',
         className,
       )}
       {...props}
@@ -64,7 +65,7 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        'px-5 py-3.5 border-b border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between gap-4',
+        'px-5 py-3.5 border-b border-[#E2E8F0] dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/60 flex items-center justify-between gap-4 rounded-t-xl',
         className,
       )}
       {...props}
@@ -91,13 +92,21 @@ export function CardContent({
   return <div className={cn('p-5', className)} {...props} />;
 }
 
-export const Input = React.forwardRef<
-  HTMLInputElement,
-  React.InputHTMLAttributes<HTMLInputElement>
->(function Input({ className, ...props }, ref) {
-  return (
+export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+  label?: string;
+  containerClassName?: string;
+}
+
+export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Input(
+  { className, containerClassName, label, id, ...props },
+  ref,
+) {
+  const autoId = React.useId();
+  const inputId = id ?? autoId;
+  const control = (
     <input
       ref={ref}
+      id={inputId}
       className={cn(
         'h-9 w-full rounded-md border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-[#0F172A] dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB] transition-colors',
         className,
@@ -105,20 +114,51 @@ export const Input = React.forwardRef<
       {...props}
     />
   );
+  if (!label) return control;
+  return (
+    <div className={cn('space-y-1', containerClassName)}>
+      <label
+        htmlFor={inputId}
+        className="block text-[11px] font-medium text-slate-600 dark:text-slate-300"
+      >
+        {label}
+        {props.required ? <span className="text-[#DC2626] ml-0.5">*</span> : null}
+      </label>
+      {control}
+    </div>
+  );
 });
 
-export function Select({
-  className,
-  ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
+export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
+  label?: string;
+  containerClassName?: string;
+}
+
+export function Select({ className, containerClassName, label, id, ...props }: SelectProps) {
+  const autoId = React.useId();
+  const selectId = id ?? autoId;
+  const control = (
     <select
+      id={selectId}
       className={cn(
         'h-9 w-full rounded-md border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-[#0F172A] dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30 focus:border-[#2563EB] transition-colors',
         className,
       )}
       {...props}
     />
+  );
+  if (!label) return control;
+  return (
+    <div className={cn('space-y-1', containerClassName)}>
+      <label
+        htmlFor={selectId}
+        className="block text-[11px] font-medium text-slate-600 dark:text-slate-300"
+      >
+        {label}
+        {props.required ? <span className="text-[#DC2626] ml-0.5">*</span> : null}
+      </label>
+      {control}
+    </div>
   );
 }
 
@@ -163,7 +203,7 @@ export function KpiCard({
   icon?: React.ReactNode;
 }) {
   return (
-    <Card className="border-t-2 border-t-[#2563EB]">
+    <Card className="border-t-2 border-t-[#2563EB] hover:border-slate-300 dark:hover:border-slate-700 transition-colors">
       <CardContent className="p-4 flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -175,7 +215,7 @@ export function KpiCard({
           {hint && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
         </div>
         {icon && (
-          <div className="rounded-md bg-slate-100 dark:bg-slate-800 p-2 text-[#2563EB]">
+          <div className="rounded-lg bg-blue-50/80 dark:bg-slate-800 p-2 text-[#2563EB] ring-1 ring-blue-100 dark:ring-slate-700">
             {icon}
           </div>
         )}

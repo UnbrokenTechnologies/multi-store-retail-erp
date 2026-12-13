@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AppCode } from '@retail-erp/types';
+import type { AppCode } from '@multi-store-retail-erp/types';
 
 export const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -19,12 +19,23 @@ export const EnvSchema = z.object({
   CORS_ORIGINS: z
     .string()
     .default(
-      'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003',
+      'http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://127.0.0.1:3000,http://127.0.0.1:3001,http://127.0.0.1:3002,http://127.0.0.1:3003',
     ),
   RATE_LIMIT_TTL_MS: z.coerce.number().int().positive().default(60000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
   PAYMENT_MODE: z.enum(['MOCK', 'SANDBOX', 'LIVE']).default('MOCK'),
   OFFLINE_SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
+  BACKUP_STORAGE_PROVIDER: z.enum(['local_encrypted', 'supabase_private', 's3_compatible']).default('local_encrypted'),
+  BACKUP_STORAGE_DIR: z.string().default('./data/backups'),
+  BACKUP_ENCRYPTION_KEY: z.string().min(16).optional(),
+  BACKUP_SUPABASE_BUCKET: z.string().default('erp-backups-private'),
+  BACKUP_S3_BUCKET: z.string().optional(),
+  BACKUP_S3_REGION: z.string().default('ap-south-1'),
+  BACKUP_S3_ENDPOINT: z.string().optional(),
+  BACKUP_S3_ACCESS_KEY_ID: z.string().optional(),
+  BACKUP_S3_SECRET_ACCESS_KEY: z.string().optional(),
+  SUPABASE_ACCESS_TOKEN: z.string().optional(),
+  APP_VERSION: z.string().default('1.0.0'),
 });
 
 export type AppEnvConfig = z.infer<typeof EnvSchema>;
@@ -86,9 +97,39 @@ export function getAppUrl(code: AppCode): string {
   return `http://localhost:${app.defaultPort}`;
 }
 
+export const API_PREFIX = '/api/v1';
+
+/**
+ * Normalize the API base URL so it ends cleanly with a single `/api/v1` prefix.
+ */
+export function normalizeApiBaseUrl(rawUrl?: string | null): string {
+  const fallback = `http://127.0.0.1:4000${API_PREFIX}`;
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return fallback;
+
+  const withoutTrailing = trimmed.replace(/\/+$/, '');
+  const withoutApiPrefix = withoutTrailing.replace(/(?:\/api\/v1)+$/i, '');
+  return `${withoutApiPrefix}${API_PREFIX}`;
+}
+
 export function getApiBaseUrl(): string {
-  if (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_API_URL) {
-    return process.env.NEXT_PUBLIC_API_URL;
+  const raw = typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_API_URL : undefined;
+  return normalizeApiBaseUrl(raw);
+}
+
+/**
+ * Build an API endpoint URL without duplicating or dropping `/api/v1`.
+ */
+export function buildApiUrl(path: string, baseUrl: string = getApiBaseUrl()): string {
+  if (/^https?:\/\//i.test(path)) {
+    return path;
   }
-  return 'http://127.0.0.1:4000/api/v1';
+  const normalizedBase = normalizeApiBaseUrl(baseUrl);
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const dedupedPath = cleanPath.replace(/^\/api\/v1(?=\/|$)/i, '');
+  return `${normalizedBase}${dedupedPath}`;
+}
+
+export function getApiOrigin(baseUrl: string = getApiBaseUrl()): string {
+  return normalizeApiBaseUrl(baseUrl).replace(/\/api\/v1$/i, '');
 }

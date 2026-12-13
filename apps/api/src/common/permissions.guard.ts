@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { AuthenticatedContext } from '@retail-erp/types';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
 import { REQUIRED_PERMISSIONS_KEY } from './permissions.decorator';
 
 @Injectable()

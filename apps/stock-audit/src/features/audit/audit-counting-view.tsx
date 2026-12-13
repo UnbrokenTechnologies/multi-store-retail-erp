@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiFetch, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, useErp } from '@retail-erp/ui';
+import { apiFetch, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, useErp } from '@multi-store-retail-erp/ui';
 import { useAuditSessions } from '../../hooks/use-audit-sessions';
 
 export function AuditCountingView() {
@@ -72,7 +72,7 @@ export function AuditCountingView() {
         </CardHeader>
         <CardContent>
           <form onSubmit={createSession} className="space-y-3">
-            <Select aria-label="Audit counting mode" value={blind ? 'blind' : 'guided'} onChange={(e) => setBlind(e.target.value === 'blind')}>
+            <Select label="Counting Mode" aria-label="Audit counting mode" value={blind ? 'blind' : 'guided'} onChange={(e) => setBlind(e.target.value === 'blind')}>
               <option value="blind">Blind Count (Hide Expected Stock)</option>
               <option value="guided">Guided Count (Show Expected Stock)</option>
             </Select>
@@ -88,6 +88,7 @@ export function AuditCountingView() {
         <CardContent>
           <form onSubmit={submitCount} className="space-y-3">
             <Select
+              label="Active Audit Session"
               aria-label="Active audit session"
               value={sessionId || sessionsQuery.data?.[0]?.id || ''}
               onChange={(e) => setSessionId(e.target.value)}
@@ -99,21 +100,23 @@ export function AuditCountingView() {
               ))}
             </Select>
             <Input
+              label="Product Variant UUID"
               required
               placeholder="Variant UUID"
               value={variantId}
               onChange={(e) => setVariantId(e.target.value)}
             />
             <Input
+              label="Physical Counted Quantity"
               required
               type="number"
               min="0"
               step="any"
-              placeholder="Physical Counted Quantity"
+              placeholder="0"
               value={countedQuantity}
               onChange={(e) => setCountedQuantity(e.target.value)}
             />
-            <Input placeholder="Notes / Reason" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <Input label="Count / Adjustment Notes" placeholder="Optional discrepancy notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
             <div className="flex flex-wrap gap-2">
               <Button type="submit">Submit Count</Button>
               <Button type="button" variant="secondary" onClick={() => void decide('approved')}>

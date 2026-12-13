@@ -1,9 +1,10 @@
 import { Body, Controller, ForbiddenException, Get, Module, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { UpdateCompanyProfileSchema } from '@retail-erp/validation';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { UpdateCompanyProfileSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { AppCacheService } from '../../common/app-cache.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SingleCompanyService } from '../../common/single-company.service';
 import { SupabaseService } from '../../common/supabase.service';
@@ -24,7 +25,49 @@ export class CompaniesController {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly singleCompanyService: SingleCompanyService,
+    private readonly cache: AppCacheService,
   ) {}
+
+  @Get('branding')
+  @ApiOperation({ summary: 'Get active single-company branding (name, logo, favicon) for workspace shells' })
+  async getBranding(@CurrentUser() user: AuthenticatedContext) {
+    const tid = resolveTenantId(user);
+    const cid = resolveCompanyId(user);
+    return this.cache.getOrLoad(`companies:branding:${tid}`, 30_000, async () => {
+      const db = this.supabaseService.admin;
+      const [compRes, profileRes] = await Promise.all([
+        db.from('companies').select('id, name, gstin').eq('tenant_id', tid).eq('id', cid).single(),
+        db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'company.profile').maybeSingle(),
+      ]);
+      const company = compRes.data;
+      const extended = (profileRes.data?.value ?? {}) as Record<string, unknown>;
+      const invoiceSettings = (extended.invoiceSettings ?? {}) as { showLogoOnInvoice?: boolean };
+      return {
+        id: company?.id ?? cid,
+        name: company?.name ?? user.companyName,
+        legalName: (extended.legalName as string | null) ?? null,
+        gstin: (company?.gstin as string | null) ?? null,
+        pan: (extended.pan as string | null) ?? null,
+        cin: (extended.cin as string | null) ?? null,
+        logoUrl: (extended.logoUrl as string | null) ?? null,
+        faviconUrl: (extended.faviconUrl as string | null) ?? null,
+        address: (extended.address as string | null) ?? null,
+        city: (extended.city as string | null) ?? null,
+        stateName: (extended.stateName as string | null) ?? null,
+        pincode: (extended.pincode as string | null) ?? null,
+        country: (extended.country as string | null) ?? null,
+        phone: (extended.phone as string | null) ?? null,
+        email: (extended.email as string | null) ?? null,
+        website: (extended.website as string | null) ?? null,
+        stateCode: (extended.stateCode as string) ?? '27',
+        currency: (extended.currency as string) ?? 'INR',
+        invoicePrefix: (extended.invoicePrefix as string | null) ?? null,
+        invoiceFooterNote: (extended.invoiceFooterNote as string | null) ?? null,
+        termsAndConditions: (extended.termsAndConditions as string | null) ?? null,
+        showLogoOnInvoice: invoiceSettings.showLogoOnInvoice !== false,
+      };
+    });
+  }
 
   @Get()
   @RequirePermissions('company.profile:view')
@@ -32,54 +75,78 @@ export class CompaniesController {
   async getSingleCompany(@CurrentUser() user: AuthenticatedContext) {
     const tid = resolveTenantId(user);
     const cid = resolveCompanyId(user);
-    const db = this.supabaseService.admin;
+    return this.cache.getOrLoad(`companies:${tid}`, 30_000, async () => {
+      const db = this.supabaseService.admin;
 
-    const [compRes, profileRes, gstRes] = await Promise.all([
-      db.from('companies').select('id, name, gstin, created_at').eq('tenant_id', tid).eq('id', cid).single(),
-      db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'company.profile').maybeSingle(),
-      db
-        .from('settings')
-        .select('value')
-        .eq('tenant_id', tid)
-        .eq('key', 'company.gst_registrations')
-        .maybeSingle(),
-    ]);
+      const [compRes, profileRes, gstRes] = await Promise.all([
+        db.from('companies').select('id, name, gstin, created_at').eq('tenant_id', tid).eq('id', cid).single(),
+        db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'company.profile').maybeSingle(),
+        db
+          .from('settings')
+          .select('value')
+          .eq('tenant_id', tid)
+          .eq('key', 'company.gst_registrations')
+          .maybeSingle(),
+      ]);
 
-    const company = unwrapSupabase(compRes, 'Get single company');
-    const extended = (profileRes.data?.value ?? {}) as Record<string, unknown>;
-    const gstRegistrations =
-      ((gstRes.data?.value as { items?: unknown[] } | null)?.items ?? []) as unknown[];
+      const company = unwrapSupabase(compRes, 'Get single company');
+      const extended = (profileRes.data?.value ?? {}) as Record<string, unknown>;
+      const gstRegistrations =
+        ((gstRes.data?.value as { items?: unknown[] } | null)?.items ?? []) as unknown[];
 
-    return [
-      {
-        ...company,
-        pan: extended.pan ?? null,
-        logoUrl: extended.logoUrl ?? null,
-        address: extended.address ?? null,
-        phone: extended.phone ?? null,
-        email: extended.email ?? null,
-        stateCode: extended.stateCode ?? '27',
-        currency: extended.currency ?? 'INR',
-        financialYearStartMonth: extended.financialYearStartMonth ?? 4,
-        invoicePrefix: extended.invoicePrefix ?? 'INV',
-        businessVertical: extended.businessVertical ?? 'general_retail',
-        branding: extended.branding ?? {},
-        taxSettings: extended.taxSettings ?? {
-          gstEnabled: true,
-          defaultPlaceOfSupply: '27',
-          taxInclusiveDefault: true,
+      return [
+        {
+          ...company,
+          legalName: extended.legalName ?? null,
+          pan: extended.pan ?? null,
+          cin: extended.cin ?? null,
+          tan: extended.tan ?? null,
+          udyamNumber: extended.udyamNumber ?? null,
+          logoUrl: extended.logoUrl ?? null,
+          faviconUrl: extended.faviconUrl ?? null,
+          website: extended.website ?? null,
+          address: extended.address ?? null,
+          city: extended.city ?? null,
+          stateName: extended.stateName ?? null,
+          pincode: extended.pincode ?? null,
+          country: extended.country ?? 'India',
+          phone: extended.phone ?? null,
+          email: extended.email ?? null,
+          supportEmail: extended.supportEmail ?? null,
+          supportPhone: extended.supportPhone ?? null,
+          stateCode: extended.stateCode ?? '27',
+          currency: extended.currency ?? 'INR',
+          financialYearStartMonth: 4,
+          invoicePrefix: extended.invoicePrefix ?? 'INV',
+          invoiceFooterNote: extended.invoiceFooterNote ?? null,
+          termsAndConditions: extended.termsAndConditions ?? null,
+          businessVertical: extended.businessVertical ?? 'general_retail',
+          bankDetails: extended.bankDetails ?? {
+            bankName: '',
+            accountName: '',
+            accountNumber: '',
+            ifsc: '',
+            branch: '',
+            upiId: '',
+          },
+          branding: extended.branding ?? {},
+          taxSettings: extended.taxSettings ?? {
+            gstEnabled: true,
+            defaultPlaceOfSupply: '27',
+            taxInclusiveDefault: true,
+          },
+          invoiceSettings: extended.invoiceSettings ?? {
+            enableRoundOff: true,
+            defaultPaperFormat: '80mm',
+          },
+          businessSettings: extended.businessSettings ?? {
+            allowCrossStoreReturns: true,
+            allowNegativeStock: false,
+          },
+          gstRegistrations,
         },
-        invoiceSettings: extended.invoiceSettings ?? {
-          enableRoundOff: true,
-          defaultPaperFormat: '80mm',
-        },
-        businessSettings: extended.businessSettings ?? {
-          allowCrossStoreReturns: true,
-          allowNegativeStock: false,
-        },
-        gstRegistrations,
-      },
-    ];
+      ];
+    });
   }
 
   @Post()
@@ -186,17 +253,30 @@ export class CompaniesController {
     const prev = (existing.data?.value ?? {}) as Record<string, unknown>;
     const merged = {
       ...prev,
+      ...(body.legalName !== undefined ? { legalName: body.legalName } : {}),
       ...(body.pan !== undefined ? { pan: body.pan } : {}),
+      ...(body.cin !== undefined ? { cin: body.cin } : {}),
+      ...(body.tan !== undefined ? { tan: body.tan } : {}),
+      ...(body.udyamNumber !== undefined ? { udyamNumber: body.udyamNumber } : {}),
       ...(body.logoUrl !== undefined ? { logoUrl: body.logoUrl } : {}),
+      ...(body.faviconUrl !== undefined ? { faviconUrl: body.faviconUrl } : {}),
+      ...(body.website !== undefined ? { website: body.website } : {}),
       ...(body.address !== undefined ? { address: body.address } : {}),
+      ...(body.city !== undefined ? { city: body.city } : {}),
+      ...(body.stateName !== undefined ? { stateName: body.stateName } : {}),
+      ...(body.pincode !== undefined ? { pincode: body.pincode } : {}),
+      ...(body.country !== undefined ? { country: body.country } : {}),
       ...(body.phone !== undefined ? { phone: body.phone } : {}),
-      ...(body.email !== undefined ? { email: body.email } : {}),
+      ...(body.email !== undefined ? { email: body.email || null } : {}),
+      ...(body.supportEmail !== undefined ? { supportEmail: body.supportEmail || null } : {}),
+      ...(body.supportPhone !== undefined ? { supportPhone: body.supportPhone } : {}),
       ...(body.stateCode !== undefined ? { stateCode: body.stateCode } : {}),
       ...(body.currency !== undefined ? { currency: body.currency } : {}),
-      ...(body.financialYearStartMonth !== undefined
-        ? { financialYearStartMonth: body.financialYearStartMonth }
-        : {}),
+      financialYearStartMonth: 4,
       ...(body.invoicePrefix !== undefined ? { invoicePrefix: body.invoicePrefix } : {}),
+      ...(body.invoiceFooterNote !== undefined ? { invoiceFooterNote: body.invoiceFooterNote } : {}),
+      ...(body.termsAndConditions !== undefined ? { termsAndConditions: body.termsAndConditions } : {}),
+      ...(body.bankDetails !== undefined ? { bankDetails: body.bankDetails } : {}),
       ...(body.businessVertical !== undefined ? { businessVertical: body.businessVertical } : {}),
       ...(body.branding !== undefined ? { branding: body.branding } : {}),
       ...(body.taxSettings !== undefined ? { taxSettings: body.taxSettings } : {}),
@@ -207,6 +287,9 @@ export class CompaniesController {
     await db
       .from('settings')
       .upsert({ tenant_id: tid, key: 'company.profile', value: merged }, { onConflict: 'tenant_id,key' });
+    this.cache.invalidate(`companies:${tid}`);
+    this.cache.invalidate(`companies:branding:${tid}`);
+    this.cache.invalidatePrefix(`auth:ctx:${tid}:`);
 
     if (user.employeeId) {
       await db.from('activity_logs').insert({

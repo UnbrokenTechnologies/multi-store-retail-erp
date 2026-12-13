@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { apiFetch, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, useErp } from '@retail-erp/ui';
+import { apiFetch, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, useErp } from '@multi-store-retail-erp/ui';
 
 export function ReturnsExchangeView() {
   const { selection, pushToast } = useErp();
@@ -41,11 +41,12 @@ export function ReturnsExchangeView() {
         <CardTitle>Sales Return & Exchange Processing</CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <Input required placeholder="Original Invoice UUID" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
-          <Input required placeholder="Original Invoice Item UUID" value={invoiceItemId} onChange={(e) => setInvoiceItemId(e.target.value)} />
-          <Input required type="number" min="0.001" step="any" placeholder="Return Qty" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+          <Input label="Original Invoice UUID" required placeholder="Original Invoice UUID" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} />
+          <Input label="Invoice Line Item UUID" required placeholder="Original Invoice Item UUID" value={invoiceItemId} onChange={(e) => setInvoiceItemId(e.target.value)} />
+          <Input label="Return Quantity" required type="number" min="0.001" step="any" placeholder="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
           <Select
+            label="Settlement Mode"
             aria-label="Settlement mode"
             value={refundMode}
             onChange={(e) => setRefundMode(e.target.value as 'refund' | 'credit_note' | 'store_credit' | 'exchange')}
@@ -55,7 +56,7 @@ export function ReturnsExchangeView() {
             <option value="store_credit">Store Credit</option>
             <option value="exchange">Product Exchange</option>
           </Select>
-          <Input required placeholder="Return Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <Input label="Return / Exchange Reason" required placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           <Button type="submit">Process Return</Button>
         </form>
       </CardContent>

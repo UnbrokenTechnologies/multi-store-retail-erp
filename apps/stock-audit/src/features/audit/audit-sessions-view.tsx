@@ -2,7 +2,7 @@
 
 import React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Badge, Card, CardContent, CardHeader, CardTitle, DataTable, ErrorState, LoadingSkeleton } from '@retail-erp/ui';
+import { Badge, Card, CardContent, CardHeader, CardTitle, DataTable, ErrorState, LoadingSkeleton } from '@multi-store-retail-erp/ui';
 import { useAuditSessions } from '../../hooks/use-audit-sessions';
 import type { AuditSessionRow } from '../../types/audit';
 

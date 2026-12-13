@@ -4,7 +4,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { AlertTriangle, Boxes, Download, History } from 'lucide-react';
-import { toCsv } from '@retail-erp/report-engine';
+import { toCsv } from '@multi-store-retail-erp/report-engine';
 import {
   apiFetch,
   Badge,
@@ -17,7 +17,7 @@ import {
   KpiCard,
   LoadingSkeleton,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface StockReportRow {
   tenant_id: string;
@@ -57,7 +57,7 @@ const MOVE_COLS: ColumnDef<MovementRow, unknown>[] = [
 ];
 
 export function InventoryReportsView() {
-  const { selection, user } = useErp();
+  const { selection, user, pushToast } = useErp();
   const qParam = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
 
   const stockQuery = useQuery({
@@ -78,6 +78,10 @@ export function InventoryReportsView() {
   const lowStockCount = stockRows.filter((r) => Number(r.quantity) <= 5).length;
 
   function exportStock() {
+    if (stockRows.length === 0) {
+      pushToast({ title: 'Nothing to export', description: 'No stock balance lines available.', variant: 'warning' });
+      return;
+    }
     const csv = toCsv(stockRows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -86,6 +90,7 @@ export function InventoryReportsView() {
     a.download = 'inventory-report.csv';
     a.click();
     URL.revokeObjectURL(url);
+    pushToast({ title: 'Inventory CSV exported', description: `${stockRows.length} stock rows saved.`, variant: 'success' });
   }
 
   return (

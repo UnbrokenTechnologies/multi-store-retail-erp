@@ -1,7 +1,7 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { ALL_PERMISSION_CODES, DEFAULT_ROLE_PERMISSIONS } from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
+import { ALL_PERMISSION_CODES, DEFAULT_ROLE_PERMISSIONS } from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';

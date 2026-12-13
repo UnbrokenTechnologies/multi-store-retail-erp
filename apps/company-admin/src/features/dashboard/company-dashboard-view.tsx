@@ -15,9 +15,10 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { formatInrFromMinor } from '@retail-erp/utils';
+import { formatInrFromMinor, getFinancialYearBounds, getFinancialYearQuarter } from '@multi-store-retail-erp/utils';
 import {
   apiFetch,
+  Badge,
   Card,
   CardContent,
   CardHeader,
@@ -26,15 +27,26 @@ import {
   KpiCard,
   LoadingSkeleton,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface DashboardMetrics {
+  financialYear?: {
+    fyStartYear: number;
+    fyEndYear: number;
+    label: string;
+    shortLabel: string;
+    startDate: string;
+    endDate: string;
+    quarter: string;
+  };
   totalStores: number;
   totalEmployees: number;
   activeBillingCounters: number;
   todaySalesMinor: number;
   monthlySalesMinor: number;
+  fySalesMinor?: number;
   totalPurchasesMinor: number;
+  fyPurchasesMinor?: number;
   inventoryValuationMinor: number;
   lowStockProducts: number;
   pendingStockTransfers: number;
@@ -84,8 +96,24 @@ export function CompanyDashboardView() {
     );
   }
 
+  const fallbackFy = getFinancialYearBounds(new Date(), 4);
+  const fyLabel = m.financialYear?.label ?? fallbackFy.label;
+  const fyQuarter = m.financialYear?.quarter ?? getFinancialYearQuarter(new Date(), 4).label;
+  const fyRange = `${m.financialYear?.startDate ?? fallbackFy.startDate} to ${m.financialYear?.endDate ?? fallbackFy.endDate}`;
+
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 text-xs">
+        <div className="font-semibold text-[#0F172A] dark:text-slate-100">
+          Executive Operations Overview — {user?.companyName}
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="primary">{fyLabel} (Apr–Mar)</Badge>
+          <Badge variant="neutral">{fyQuarter}</Badge>
+          <span className="text-slate-500 hidden sm:inline tabular-nums">{fyRange}</span>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Today's Sales"
@@ -93,8 +121,9 @@ export function CompanyDashboardView() {
           icon={<IndianRupee className="h-4 w-4" />}
         />
         <KpiCard
-          label="Monthly Sales"
-          value={formatInrFromMinor(m.monthlySalesMinor)}
+          label={`${fyLabel} YTD Sales`}
+          value={formatInrFromMinor(m.fySalesMinor ?? m.monthlySalesMinor)}
+          hint={`This Month: ${formatInrFromMinor(m.monthlySalesMinor)}`}
           icon={<TrendingUp className="h-4 w-4" />}
         />
         <KpiCard
@@ -103,8 +132,9 @@ export function CompanyDashboardView() {
           icon={<PackageCheck className="h-4 w-4" />}
         />
         <KpiCard
-          label="Total Purchases"
-          value={formatInrFromMinor(m.totalPurchasesMinor)}
+          label={`${fyLabel} Purchases`}
+          value={formatInrFromMinor(m.fyPurchasesMinor ?? m.totalPurchasesMinor)}
+          hint={`All-Time: ${formatInrFromMinor(m.totalPurchasesMinor)}`}
           icon={<Building2 className="h-4 w-4" />}
         />
       </div>

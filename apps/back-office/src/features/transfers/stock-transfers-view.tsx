@@ -16,7 +16,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 import { useCatalog } from '../../hooks/use-catalog';
 
 interface TransferRow {
@@ -182,9 +182,9 @@ export function StockTransfersView() {
           <CardTitle>Store-to-Store Stock Transfer Request</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={createTransferRequest} className="grid grid-cols-1 md:grid-cols-6 gap-2">
-            <Input required placeholder="Transfer No" value={docNo} onChange={(e) => setDocNo(e.target.value)} />
-            <Select aria-label="Source store" value={sourceId || selection.locationId || ''} onChange={(e) => setSourceId(e.target.value)}>
+          <form onSubmit={createTransferRequest} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+            <Input label="Transfer No" required placeholder="TRF-001" value={docNo} onChange={(e) => setDocNo(e.target.value)} />
+            <Select label="Source Store" aria-label="Source store" value={sourceId || selection.locationId || ''} onChange={(e) => setSourceId(e.target.value)}>
               <option value="">Source Store...</option>
               {(storesQuery.data ?? []).map((s) => (
                 <option key={s.id} value={s.location_id}>
@@ -192,7 +192,7 @@ export function StockTransfersView() {
                 </option>
               ))}
             </Select>
-            <Select aria-label="Destination store" value={destinationId} onChange={(e) => setDestinationId(e.target.value)}>
+            <Select label="Destination Store" aria-label="Destination store" value={destinationId} onChange={(e) => setDestinationId(e.target.value)}>
               <option value="">Destination Store...</option>
               {(storesQuery.data ?? []).map((s) => (
                 <option key={s.id} value={s.location_id}>
@@ -200,14 +200,14 @@ export function StockTransfersView() {
                 </option>
               ))}
             </Select>
-            <Select aria-label="Variant" value={variantId || catalogQuery.data?.[0]?.variantId || ''} onChange={(e) => setVariantId(e.target.value)}>
+            <Select label="Product / Variant" aria-label="Variant" value={variantId || catalogQuery.data?.[0]?.variantId || ''} onChange={(e) => setVariantId(e.target.value)}>
               {(catalogQuery.data ?? []).map((p) => (
                 <option key={p.variantId} value={p.variantId}>
                   {p.sku} — {p.name}
                 </option>
               ))}
             </Select>
-            <Input required type="number" min="0.001" step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+            <Input label="Transfer Qty" required type="number" min="0.001" step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
             <Button type="submit">Submit Request</Button>
           </form>
         </CardContent>

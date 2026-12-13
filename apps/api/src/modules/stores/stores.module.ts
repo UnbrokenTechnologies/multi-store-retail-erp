@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Module, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { isCompanyWideRole } from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { CreateStoreSchema, StoreProductOverrideSchema } from '@retail-erp/validation';
+import { isCompanyWideRole } from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { CreateStoreSchema, StoreProductOverrideSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { AppCacheService } from '../../common/app-cache.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import {
@@ -41,7 +42,10 @@ const UpdateStoreMetaSchema = z.object({
 @ApiBearerAuth()
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly cache: AppCacheService,
+  ) {}
 
   @Get()
   @RequirePermissions('company.locations:view', 'pos.billing:view', 'inventory.stock:view')
@@ -49,29 +53,28 @@ export class StoresController {
   async list(@CurrentUser() user: AuthenticatedContext) {
     const tid = resolveTenantId(user);
     const cid = resolveCompanyId(user);
-    const db = this.supabaseService.admin;
+    const enriched = await this.cache.getOrLoad(`stores:${tid}`, 30_000, async () => {
+      const db = this.supabaseService.admin;
+      const [storesRes, metaRes] = await Promise.all([
+        db
+          .from('stores')
+          .select('id, code, location_id, company_id, created_at, locations(name, kind)')
+          .eq('tenant_id', tid)
+          .eq('company_id', cid)
+          .order('created_at', { ascending: true }),
+        db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'store.metadata').maybeSingle(),
+      ]);
 
-    const [storesRes, metaRes] = await Promise.all([
-      db
-        .from('stores')
-        .select('id, code, location_id, company_id, created_at, locations(name, kind)')
-        .eq('tenant_id', tid)
-        .eq('company_id', cid)
-        .order('created_at', { ascending: true }),
-      db.from('settings').select('value').eq('tenant_id', tid).eq('key', 'store.metadata').maybeSingle(),
-    ]);
+      const stores = unwrapSupabase(storesRes, 'List stores');
+      const metaMap = (metaRes.data?.value ?? {}) as Record<string, Record<string, unknown>>;
+      return stores.map((s) => ({
+        ...s,
+        metadata: metaMap[s.id as string] ?? { active: true, stateCode: '27' },
+      }));
+    });
 
-    const stores = unwrapSupabase(storesRes, 'List stores');
-    const metaMap = ((metaRes.data?.value ?? {}) as Record<string, Record<string, unknown>>);
-
-    const visible = isCompanyWideRole(user)
-      ? stores
-      : stores.filter((s) => user.locationIds.includes(s.location_id as string));
-
-    return visible.map((s) => ({
-      ...s,
-      metadata: metaMap[s.id as string] ?? { active: true, stateCode: '27' },
-    }));
+    if (isCompanyWideRole(user)) return enriched;
+    return enriched.filter((s) => user.locationIds.includes(s.location_id as string));
   }
 
   @Post()
@@ -144,6 +147,10 @@ export class StoresController {
       });
     }
 
+    this.cache.invalidate(`stores:${tid}`);
+    this.cache.invalidate(`warehouses:${tid}`);
+    this.cache.invalidate(`tenant:topology:${tid}`);
+    this.cache.invalidatePrefix(`auth:ctx:${tid}:`);
     return { ...store, locations: { name: loc.name, kind: loc.kind }, metadata: metaMap[store.id as string] };
   }
 
@@ -184,6 +191,7 @@ export class StoresController {
       .from('settings')
       .upsert({ tenant_id: tid, key: 'store.metadata', value: metaMap }, { onConflict: 'tenant_id,key' });
 
+    this.cache.invalidate(`stores:${tid}`);
     return { ...store, metadata: metaMap[id] };
   }
 

@@ -1,9 +1,15 @@
 import { Body, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { assertOfflinePaymentAllowed, detectStockConflict } from '@retail-erp/sync-engine';
-import type { AuthenticatedContext } from '@retail-erp/types';
+import {
+  assertOfflinePaymentAllowed,
+  detectStockConflict,
+  validateSyncEpochAndGeneration,
+} from '@multi-store-retail-erp/sync-engine';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
+import { MaintenanceService } from '../../common/maintenance.service';
 import { RequirePermissions } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 import { resolveLocationAccess, resolveTenantId, unwrapSupabase } from '../../common/tenant-db.helper';
@@ -12,12 +18,16 @@ import { InventoryModule, InventoryService } from '../inventory/inventory.module
 
 const SyncBatchSchema = z.object({
   deviceId: z.string().uuid(),
+  recoveryEpoch: z.number().int().positive().optional(),
+  syncGeneration: z.string().max(120).optional(),
   events: z
     .array(
       z.object({
         eventKey: z.string().min(8),
         locationId: z.string().uuid(),
         operation: z.enum(['offline_cash_sale', 'offline_customer_draft']),
+        recoveryEpoch: z.number().int().positive().optional(),
+        syncGeneration: z.string().max(120).optional(),
         payload: z.object({
           items: z
             .array(z.object({ variantId: z.string().uuid(), quantity: z.number().positive() }))
@@ -36,6 +46,7 @@ export class SynchronizationController {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly inventoryService: InventoryService,
+    private readonly maintenanceService: MaintenanceService,
   ) {}
 
   @Get('conflicts')
@@ -58,6 +69,7 @@ export class SynchronizationController {
   ) {
     const tid = resolveTenantId(user);
     const db = this.supabaseService.admin;
+    const epochState = await this.maintenanceService.getSyncEpochContext(tid);
     const outcomes = [];
 
     for (const ev of body.events) {
@@ -77,6 +89,47 @@ export class SynchronizationController {
 
       if (ev.operation === 'offline_cash_sale') {
         assertOfflinePaymentAllowed((ev.payload.payments ?? []).map((p) => p.method));
+      }
+
+      const epochCheck = validateSyncEpochAndGeneration({
+        deviceEpoch: ev.recoveryEpoch ?? body.recoveryEpoch,
+        deviceSyncGeneration: ev.syncGeneration ?? body.syncGeneration,
+        locationId: ev.locationId,
+        epochState,
+      });
+
+      if (epochCheck.quarantine) {
+        const qRes = await db
+          .from('settings')
+          .select('value')
+          .eq('tenant_id', tid)
+          .eq('key', 'dr.sync_quarantine')
+          .maybeSingle();
+        const qList = Array.isArray(qRes.data?.value) ? [...(qRes.data.value as Array<Record<string, unknown>>)] : [];
+        if (!qList.some((x) => x.eventKey === ev.eventKey)) {
+          qList.unshift({
+            id: randomUUID(),
+            deviceId: body.deviceId,
+            locationId: ev.locationId,
+            eventKey: ev.eventKey,
+            deviceEpoch: ev.recoveryEpoch ?? body.recoveryEpoch ?? 1,
+            serverEpoch: epochState.epochNumber,
+            syncGeneration: ev.syncGeneration ?? body.syncGeneration ?? null,
+            payload: ev.payload,
+            reason: epochCheck.reason || 'Quarantined pending recovery review',
+            status: 'quarantined',
+            createdAt: new Date().toISOString(),
+          });
+          await db
+            .from('settings')
+            .upsert({ tenant_id: tid, key: 'dr.sync_quarantine', value: qList.slice(0, 200) }, { onConflict: 'tenant_id,key' });
+        }
+        outcomes.push({
+          eventKey: ev.eventKey,
+          status: 'quarantined',
+          reason: epochCheck.reason,
+        });
+        continue;
       }
 
       const eventRow = unwrapSupabase(
@@ -139,7 +192,13 @@ export class SynchronizationController {
       cursor_value: new Date().toISOString(),
     });
 
-    return { outcomes };
+    return {
+      recoveryEpoch: epochState.epochNumber,
+      syncGeneration: epochState.syncGeneration,
+      masterDataVersion: epochState.masterDataVersion,
+      maintenanceActive: epochState.maintenanceActive,
+      outcomes,
+    };
   }
 
   @Post('conflicts/:id/resolve')

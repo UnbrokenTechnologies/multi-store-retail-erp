@@ -14,6 +14,69 @@ export interface OfflineOutboxEvent<TPayload = Record<string, unknown>> {
   nextRetryAt?: string;
   status: SyncEventStatus;
   errorMessage?: string;
+  recoveryEpoch?: number;
+  syncGeneration?: string;
+  masterDataVersion?: string;
+  localSequence?: number;
+}
+
+export interface RecoverySyncEpochState {
+  epochNumber: number;
+  syncGeneration: string;
+  masterDataVersion: string;
+  maintenanceActive: boolean;
+  lockedLocationIds: string[];
+  lockedRegisterIds: string[];
+  reversedInvoiceIds?: string[];
+}
+
+export interface SyncGenerationEvaluation {
+  accepted: boolean;
+  quarantine: boolean;
+  reason?: string;
+}
+
+export function validateSyncEpochAndGeneration(params: {
+  deviceEpoch?: number;
+  deviceSyncGeneration?: string;
+  locationId: string;
+  registerId?: string | null;
+  epochState: RecoverySyncEpochState;
+}): SyncGenerationEvaluation {
+  const { epochState } = params;
+  if (
+    epochState.maintenanceActive &&
+    (epochState.lockedLocationIds.length === 0 ||
+      epochState.lockedLocationIds.includes(params.locationId) ||
+      (params.registerId && epochState.lockedRegisterIds.includes(params.registerId)))
+  ) {
+    return {
+      accepted: false,
+      quarantine: true,
+      reason: 'Central or store maintenance mode active; offline event preserved in quarantine for post-recovery reconciliation',
+    };
+  }
+  if (
+    typeof params.deviceEpoch === 'number' &&
+    params.deviceEpoch < epochState.epochNumber
+  ) {
+    return {
+      accepted: false,
+      quarantine: true,
+      reason: `Stale recovery epoch (${params.deviceEpoch} < ${epochState.epochNumber}); device must download latest master data and reconcile`,
+    };
+  }
+  if (
+    params.deviceSyncGeneration &&
+    params.deviceSyncGeneration !== epochState.syncGeneration
+  ) {
+    return {
+      accepted: false,
+      quarantine: true,
+      reason: `Stale sync generation (${params.deviceSyncGeneration} != ${epochState.syncGeneration})`,
+    };
+  }
+  return { accepted: true, quarantine: false };
 }
 
 export interface OfflineSessionTokenPayload {

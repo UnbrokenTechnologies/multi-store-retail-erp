@@ -1,4 +1,8 @@
-import { assertSafeIntegerMinor, formatInrFromMinor } from '@retail-erp/utils';
+import {
+  assertSafeIntegerMinor,
+  formatInrFromMinor,
+  getFinancialYearBounds,
+} from '@multi-store-retail-erp/utils';
 
 export type AttendanceStatus =
   | 'present'
@@ -45,6 +49,7 @@ export interface MonthlyPayrollCalculation {
   employeeId: string;
   year: number;
   month: number;
+  financialYear: string;
   basisDays: number;
   presentDays: number;
   halfDays: number;
@@ -195,6 +200,7 @@ export function calculateMonthlySalary(params: {
     employeeId: structure.employeeId,
     year,
     month,
+    financialYear: getFinancialYearBounds(new Date(Date.UTC(year, month - 1, 1)), 4).label,
     basisDays,
     presentDays,
     halfDays,
@@ -260,7 +266,7 @@ export function buildPrintablePayslipHtml(params: {
     </div>
     <div style="text-align:right;">
       <div style="font-size:15px;font-weight:700;">SALARY PAYSLIP</div>
-      <div class="muted">${esc(params.periodLabel)} • ${esc(params.payslipNo)}</div>
+      <div class="muted">${esc(c.financialYear)} • ${esc(params.periodLabel)} • ${esc(params.payslipNo)}</div>
     </div>
   </div>
   <div class="grid">

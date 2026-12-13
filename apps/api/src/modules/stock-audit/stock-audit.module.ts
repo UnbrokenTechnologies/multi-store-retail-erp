@@ -1,9 +1,9 @@
 import { Body, ConflictException, Controller, Get, Module, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { calculateAuditVariances, validateAuditApprovalDecision, type AuditSessionStatus } from '@retail-erp/audit-engine';
-import { isCompanyWideRole } from '@retail-erp/rbac';
-import type { AuthenticatedContext } from '@retail-erp/types';
-import { CreateAuditCountSchema } from '@retail-erp/validation';
+import { calculateAuditVariances, validateAuditApprovalDecision, type AuditSessionStatus } from '@multi-store-retail-erp/audit-engine';
+import { isCompanyWideRole } from '@multi-store-retail-erp/rbac';
+import type { AuthenticatedContext } from '@multi-store-retail-erp/types';
+import { CreateAuditCountSchema } from '@multi-store-retail-erp/validation';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';

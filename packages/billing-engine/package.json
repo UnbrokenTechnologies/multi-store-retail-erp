@@ -1,5 +1,5 @@
 {
-  "name": "@retail-erp/billing-engine",
+  "name": "@multi-store-retail-erp/billing-engine",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -19,10 +19,10 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@retail-erp/promotion-engine": "*",
-    "@retail-erp/tax-engine": "*",
-    "@retail-erp/types": "*",
-    "@retail-erp/utils": "*"
+    "@multi-store-retail-erp/promotion-engine": "*",
+    "@multi-store-retail-erp/tax-engine": "*",
+    "@multi-store-retail-erp/types": "*",
+    "@multi-store-retail-erp/utils": "*"
   },
   "devDependencies": {
     "tsup": "^8.4.0",

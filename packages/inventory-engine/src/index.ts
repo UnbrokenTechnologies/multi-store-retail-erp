@@ -1,4 +1,4 @@
-import type { StockTransferStatus } from '@retail-erp/types';
+import type { StockTransferStatus } from '@multi-store-retail-erp/types';
 
 export type StockMovementReason =
   | 'opening_balance'

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { BarChart3, CheckSquare, ClipboardCheck, ScanBarcode } from 'lucide-react';
-import { ErpShell, LoadingSkeleton, LoginScreen, useErp, type NavItem } from '@retail-erp/ui';
+import { ErpShell, LoadingSkeleton, LoginScreen, useErp, type NavItem } from '@multi-store-retail-erp/ui';
 import { AuditSessionsView } from '../features/audit/audit-sessions-view';
 import { AuditCountingView } from '../features/audit/audit-counting-view';
 import { AuditApprovalsView } from '../features/audit/audit-approvals-view';

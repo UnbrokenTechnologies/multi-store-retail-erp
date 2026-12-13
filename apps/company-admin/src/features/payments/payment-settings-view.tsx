@@ -16,7 +16,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface ProviderResp {
   supported: string[];
@@ -136,12 +136,14 @@ export function PaymentSettingsView() {
             <CardTitle>Billing Counters</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <form onSubmit={createRegister} className="flex gap-2">
+            <form onSubmit={createRegister} className="flex flex-wrap items-end gap-2">
               <Input
+                label="Counter Code"
                 required
-                placeholder="Counter Code (POS-02)"
+                placeholder="POS-02"
                 value={registerCode}
                 onChange={(e) => setRegisterCode(e.target.value.toUpperCase())}
+                containerClassName="flex-1 min-w-[180px]"
               />
               <Button type="submit">Add Counter</Button>
             </form>
@@ -164,8 +166,9 @@ export function PaymentSettingsView() {
             <CardTitle>Registered POS Devices</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <form onSubmit={registerDevice} className="grid grid-cols-3 gap-2">
+            <form onSubmit={registerDevice} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <Select
+                label="Assigned Counter"
                 aria-label="Counter"
                 value={registerId || registersQuery.data?.[0]?.id || ''}
                 onChange={(e) => setRegisterId(e.target.value)}
@@ -177,8 +180,9 @@ export function PaymentSettingsView() {
                 ))}
               </Select>
               <Input
+                label="Terminal / Device Key"
                 required
-                placeholder="Device Key"
+                placeholder="TERM-WIN-01"
                 value={deviceKey}
                 onChange={(e) => setDeviceKey(e.target.value)}
               />

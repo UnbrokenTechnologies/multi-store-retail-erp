@@ -10,8 +10,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { assertTransferTransition, evaluateTransferReceiving } from '@retail-erp/inventory-engine';
-import type { AuthenticatedContext, StockTransferStatus } from '@retail-erp/types';
+import { assertTransferTransition, evaluateTransferReceiving } from '@multi-store-retail-erp/inventory-engine';
+import type { AuthenticatedContext, StockTransferStatus } from '@multi-store-retail-erp/types';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/current-user.decorator';
 import { RequirePermissions } from '../../common/permissions.decorator';

@@ -4,9 +4,9 @@ import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Printer, RefreshCw } from 'lucide-react';
-import { buildPrintableInvoiceHtml } from '@retail-erp/hardware';
-import type { PrintPaperFormat } from '@retail-erp/types';
-import { formatInrFromMinor } from '@retail-erp/utils';
+import type { PrintPaperFormat } from '@multi-store-retail-erp/types';
+import { formatInrFromMinor } from '@multi-store-retail-erp/utils';
+import { openPrintableInvoiceWindow } from '../../lib/print-invoice';
 import {
   apiFetch,
   Badge,
@@ -20,7 +20,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface SalesInvoiceRow {
   id: string;
@@ -29,6 +29,33 @@ interface SalesInvoiceRow {
   total_minor: number;
   status: string;
   created_at: string;
+  storeInfo?: {
+    storeName?: string | null;
+    storeCode?: string | null;
+    storeAddress?: string | null;
+    storePhone?: string | null;
+    storeGstin?: string | null;
+  } | null;
+  companyInfo?: {
+    name?: string | null;
+    legalName?: string | null;
+    gstin?: string | null;
+    pan?: string | null;
+    cin?: string | null;
+    logoUrl?: string | null;
+    address?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    website?: string | null;
+    footerNote?: string | null;
+    termsAndConditions?: string | null;
+  } | null;
+  customerInfo?: {
+    id: string;
+    name: string;
+    phone?: string | null;
+    gstin?: string | null;
+  } | null;
   sales_invoice_items?: Array<{
     id: string;
     variant_id: string;
@@ -36,6 +63,11 @@ interface SalesInvoiceRow {
     unit_price_minor: number;
     discount_minor: number;
     tax_minor: number;
+    productName?: string | null;
+    sku?: string | null;
+    hsn?: string | null;
+    brandName?: string | null;
+    size?: string | null;
   }>;
   sales_payments?: Array<{
     method: string;
@@ -46,7 +78,7 @@ interface SalesInvoiceRow {
 }
 
 export function InvoiceHistoryView() {
-  const { selection, user } = useErp();
+  const { selection, user, pushToast } = useErp();
   const [paperFormat, setPaperFormat] = useState<PrintPaperFormat>('80mm');
   const locationQuery = selection.locationId ? `?locationId=${encodeURIComponent(selection.locationId)}` : '';
 
@@ -61,15 +93,35 @@ export function InvoiceHistoryView() {
     const payments = inv.sales_payments ?? [];
     const taxTotal = items.reduce((s, i) => s + Number(i.tax_minor), 0);
     const discTotal = items.reduce((s, i) => s + Number(i.discount_minor), 0);
-    const html = buildPrintableInvoiceHtml(
+    const opened = openPrintableInvoiceWindow(
       {
-        companyName: user?.companyName || 'Retail ERP Store',
-        storeName: `Location ${inv.location_id.slice(0, 8)}`,
+        copyLabel: 'DUPLICATE INVOICE COPY',
+        companyName: inv.companyInfo?.name || user?.companyName || 'Retail ERP Store',
+        legalName: inv.companyInfo?.legalName ?? undefined,
+        logoUrl: inv.companyInfo?.logoUrl ?? undefined,
+        gstin: inv.companyInfo?.gstin ?? undefined,
+        pan: inv.companyInfo?.pan ?? undefined,
+        cin: inv.companyInfo?.cin ?? undefined,
+        companyAddress: inv.companyInfo?.address ?? undefined,
+        companyPhone: inv.companyInfo?.phone ?? undefined,
+        companyEmail: inv.companyInfo?.email ?? undefined,
+        companyWebsite: inv.companyInfo?.website ?? undefined,
+        storeName: inv.storeInfo?.storeName || `Store ${inv.location_id.slice(0, 8)}`,
+        storeCode: inv.storeInfo?.storeCode ?? undefined,
+        storeAddress: inv.storeInfo?.storeAddress ?? undefined,
+        storePhone: inv.storeInfo?.storePhone ?? undefined,
+        storeGstin: inv.storeInfo?.storeGstin ?? undefined,
+        customerName: inv.customerInfo?.name ?? 'Walk-in Customer',
+        customerPhone: inv.customerInfo?.phone ?? undefined,
+        customerGstin: inv.customerInfo?.gstin ?? undefined,
         invoiceNo: inv.invoice_no || inv.id.slice(0, 8),
         createdAt: new Date(inv.created_at).toLocaleString(),
         items: items.map((i) => ({
-          name: `Item ${i.variant_id.slice(0, 8)}`,
-          sku: i.variant_id.slice(0, 8),
+          name: i.productName || `Item ${i.variant_id.slice(0, 8)}`,
+          brandName: i.brandName ?? undefined,
+          sku: i.sku || i.variant_id.slice(0, 8),
+          hsn: i.hsn ?? undefined,
+          size: i.size ?? undefined,
           qty: Number(i.quantity),
           unitPriceMajor: formatInrFromMinor(Number(i.unit_price_minor)),
           discountMajor: formatInrFromMinor(Number(i.discount_minor)),
@@ -91,14 +143,17 @@ export function InvoiceHistoryView() {
           method: p.provider ? `${p.method} (${p.provider})` : p.method,
           amountMajor: formatInrFromMinor(Number(p.amount_minor)),
         })),
+        footerNote: inv.companyInfo?.footerNote ?? undefined,
+        termsAndConditions: inv.companyInfo?.termsAndConditions ?? undefined,
       },
       paperFormat,
     );
-    const win = window.open('', '_blank', 'width=480,height=720');
-    if (win) {
-      win.document.write(html);
-      win.document.close();
-      win.print();
+    if (!opened) {
+      pushToast({
+        title: 'Popup blocked',
+        description: 'Allow browser popups for this site to preview and print invoice copies.',
+        variant: 'warning',
+      });
     }
   }
 

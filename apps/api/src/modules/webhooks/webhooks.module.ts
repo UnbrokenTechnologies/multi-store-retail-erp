@@ -1,7 +1,7 @@
 import { Body, Controller, Headers, Module, Param, Post, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { getPaymentProviderAdapter } from '@retail-erp/payment-engine';
-import type { PaymentProviderCode } from '@retail-erp/types';
+import { getPaymentProviderAdapter } from '@multi-store-retail-erp/payment-engine';
+import type { PaymentProviderCode } from '@multi-store-retail-erp/types';
 import { Public } from '../../common/permissions.decorator';
 import { SupabaseService } from '../../common/supabase.service';
 

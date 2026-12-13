@@ -7,8 +7,8 @@ import { Printer } from 'lucide-react';
 import {
   buildPrintablePayslipHtml,
   type MonthlyPayrollCalculation,
-} from '@retail-erp/payroll-engine';
-import { formatInrFromMinor } from '@retail-erp/utils';
+} from '@multi-store-retail-erp/payroll-engine';
+import { formatInrFromMinor, getFinancialYearBounds, getFinancialYearMonths } from '@multi-store-retail-erp/utils';
 import {
   apiFetch,
   Badge,
@@ -22,7 +22,7 @@ import {
   LoadingSkeleton,
   Select,
   useErp,
-} from '@retail-erp/ui';
+} from '@multi-store-retail-erp/ui';
 
 interface EmployeeRow {
   id: string;
@@ -68,8 +68,16 @@ export function PayrollAdvancesView() {
   const qc = useQueryClient();
 
   const now = new Date();
-  const [year, setYear] = useState(String(now.getFullYear()));
-  const [month, setMonth] = useState(String(now.getMonth() + 1));
+  const activeFy = getFinancialYearBounds(now, 4);
+  const [fyStartYear, setFyStartYear] = useState(activeFy.fyStartYear);
+  const fyMonths = getFinancialYearMonths(fyStartYear, 4);
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const [selectedYm, setSelectedYm] = useState(
+    fyMonths.some((m) => m.ym === currentYm) ? currentYm : fyMonths[0].ym,
+  );
+  const [parsedYearStr, parsedMonthStr] = selectedYm.split('-');
+  const year = Number(parsedYearStr);
+  const month = Number(parsedMonthStr);
 
   const [structEmpId, setStructEmpId] = useState('');
   const [basicRupees, setBasicRupees] = useState('18000');
@@ -178,7 +186,7 @@ export function PayrollAdvancesView() {
         }>;
       }>('/hr/payroll/calculate', {
         method: 'POST',
-        body: { year: Number(year), month: Number(month) },
+        body: { year, month },
       });
       setPreviewItems(res.items);
       pushToast({
@@ -195,7 +203,7 @@ export function PayrollAdvancesView() {
     try {
       await apiFetch('/hr/payroll/run', {
         method: 'POST',
-        body: { year: Number(year), month: Number(month) },
+        body: { year, month },
       });
       await qc.invalidateQueries({ queryKey: ['hr-payroll'] });
       pushToast({ title: 'Monthly payroll run & payslips generated', variant: 'success' });
@@ -298,12 +306,13 @@ export function PayrollAdvancesView() {
             <CardTitle>Configure Employee Salary Structure</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={saveSalaryStructure} className="grid grid-cols-2 md:grid-cols-3 gap-2">
+            <form onSubmit={saveSalaryStructure} className="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
               <Select
+                label="Employee"
                 aria-label="Structure employee"
                 value={structEmpId || employeesQuery.data?.[0]?.id || ''}
                 onChange={(e) => setStructEmpId(e.target.value)}
-                className="col-span-2 md:col-span-3"
+                containerClassName="col-span-2 md:col-span-3"
               >
                 {(employeesQuery.data ?? []).map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -311,12 +320,12 @@ export function PayrollAdvancesView() {
                   </option>
                 ))}
               </Select>
-              <Input type="number" min="0" placeholder="Basic (INR)" value={basicRupees} onChange={(e) => setBasicRupees(e.target.value)} />
-              <Input type="number" min="0" placeholder="HRA (INR)" value={hraRupees} onChange={(e) => setHraRupees(e.target.value)} />
-              <Input type="number" min="0" placeholder="Allowances" value={allowanceRupees} onChange={(e) => setAllowanceRupees(e.target.value)} />
-              <Input type="number" min="0" placeholder="PF Ded." value={pfRupees} onChange={(e) => setPfRupees(e.target.value)} />
-              <Input type="number" min="0" placeholder="Prof. Tax" value={ptRupees} onChange={(e) => setPtRupees(e.target.value)} />
-              <Input type="number" min="0" placeholder="OT / Hr" value={otRupees} onChange={(e) => setOtRupees(e.target.value)} />
+              <Input label="Basic Pay (INR)" type="number" min="0" placeholder="0" value={basicRupees} onChange={(e) => setBasicRupees(e.target.value)} />
+              <Input label="HRA (INR)" type="number" min="0" placeholder="0" value={hraRupees} onChange={(e) => setHraRupees(e.target.value)} />
+              <Input label="Allowances (INR)" type="number" min="0" placeholder="0" value={allowanceRupees} onChange={(e) => setAllowanceRupees(e.target.value)} />
+              <Input label="PF Deduction (INR)" type="number" min="0" placeholder="0" value={pfRupees} onChange={(e) => setPfRupees(e.target.value)} />
+              <Input label="Prof. Tax (INR)" type="number" min="0" placeholder="0" value={ptRupees} onChange={(e) => setPtRupees(e.target.value)} />
+              <Input label="Overtime / Hr (INR)" type="number" min="0" placeholder="0" value={otRupees} onChange={(e) => setOtRupees(e.target.value)} />
               <Button type="submit" className="col-span-2 md:col-span-3">Save Salary Structure</Button>
             </form>
           </CardContent>
@@ -327,12 +336,13 @@ export function PayrollAdvancesView() {
             <CardTitle>Salary Advance Request</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={submitAdvance} className="grid grid-cols-2 gap-2">
+            <form onSubmit={submitAdvance} className="grid grid-cols-2 gap-3 items-end">
               <Select
+                label="Employee"
                 aria-label="Advance employee"
                 value={advEmpId || employeesQuery.data?.[0]?.id || ''}
                 onChange={(e) => setAdvEmpId(e.target.value)}
-                className="col-span-2"
+                containerClassName="col-span-2"
               >
                 {(employeesQuery.data ?? []).map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -340,9 +350,9 @@ export function PayrollAdvancesView() {
                   </option>
                 ))}
               </Select>
-              <Input required type="number" min="1" placeholder="Amount (INR)" value={advAmountRupees} onChange={(e) => setAdvAmountRupees(e.target.value)} />
-              <Input required type="number" min="0" placeholder="Monthly Recovery (INR)" value={advInstallmentRupees} onChange={(e) => setAdvInstallmentRupees(e.target.value)} />
-              <Input required placeholder="Advance Reason" value={advReason} onChange={(e) => setAdvReason(e.target.value)} className="col-span-2" />
+              <Input label="Advance Amount (INR)" required type="number" min="1" placeholder="5000" value={advAmountRupees} onChange={(e) => setAdvAmountRupees(e.target.value)} />
+              <Input label="Monthly Recovery EMI (INR)" required type="number" min="0" placeholder="1000" value={advInstallmentRupees} onChange={(e) => setAdvInstallmentRupees(e.target.value)} />
+              <Input label="Reason for Advance" required placeholder="Medical / Personal advance" value={advReason} onChange={(e) => setAdvReason(e.target.value)} containerClassName="col-span-2" />
               <Button type="submit" className="col-span-2">Submit Advance Request</Button>
             </form>
           </CardContent>
@@ -350,25 +360,51 @@ export function PayrollAdvancesView() {
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Monthly Salary Calculation (Attendance, Leaves &amp; Advances)</CardTitle>
-          <div className="flex flex-wrap gap-2">
-            <Input type="number" className="w-24 h-8 text-xs" value={year} onChange={(e) => setYear(e.target.value)} />
-            <Select aria-label="Payroll month" className="w-28 h-8 text-xs" value={month} onChange={(e) => setMonth(e.target.value)}>
-              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
-                <option key={m} value={String(m)}>
-                  Month {m}
-                </option>
-              ))}
-            </Select>
-            <Button size="sm" variant="outline" onClick={() => void previewMonthlyPayroll()}>
-              Preview Calculation
-            </Button>
-            <Button size="sm" onClick={() => void generatePayrollRun()}>
-              Generate Payslips
-            </Button>
-          </div>
-        </CardHeader>
+          <CardHeader>
+            <div>
+              <CardTitle>Monthly Salary Calculation (Apr–Mar Financial Year)</CardTitle>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Periods follow Indian Financial Year April 1 – March 31.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Select
+                aria-label="Financial Year"
+                className="w-32 h-8 text-xs"
+                value={String(fyStartYear)}
+                onChange={(e) => {
+                  const nextFy = Number(e.target.value);
+                  setFyStartYear(nextFy);
+                  const nextMonths = getFinancialYearMonths(nextFy, 4);
+                  setSelectedYm(nextMonths[0].ym);
+                }}
+              >
+                {[activeFy.fyStartYear - 1, activeFy.fyStartYear, activeFy.fyStartYear + 1].map((y) => (
+                  <option key={y} value={String(y)}>
+                    {getFinancialYearBounds(y, 4).label}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                aria-label="Payroll month"
+                className="w-32 h-8 text-xs"
+                value={selectedYm}
+                onChange={(e) => setSelectedYm(e.target.value)}
+              >
+                {fyMonths.map((m) => (
+                  <option key={m.ym} value={m.ym}>
+                    {m.label}
+                  </option>
+                ))}
+              </Select>
+              <Button size="sm" variant="outline" onClick={() => void previewMonthlyPayroll()}>
+                Preview Calculation
+              </Button>
+              <Button size="sm" onClick={() => void generatePayrollRun()}>
+                Generate Payslips
+              </Button>
+            </div>
+          </CardHeader>
         <CardContent className="space-y-3">
           {previewItems.length > 0 && (
             <div className="space-y-2 text-xs">

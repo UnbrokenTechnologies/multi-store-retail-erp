@@ -45,8 +45,11 @@ export class AuthService {
   }
 
   async logout(accessToken?: string) {
-    if (accessToken && this.supabaseService.isConfigured) {
-      await this.supabaseService.admin.auth.admin.signOut(accessToken, 'local');
+    if (accessToken) {
+      this.supabaseService.tokenVerifier.invalidateToken(accessToken);
+      if (this.supabaseService.isConfigured) {
+        await this.supabaseService.admin.auth.admin.signOut(accessToken, 'local');
+      }
     }
     return { ok: true };
   }
