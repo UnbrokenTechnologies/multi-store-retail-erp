@@ -1,4 +1,6 @@
-# Enterprise Single Company, Multi-Store Retail ERP
+# Multi-Store Retail ERP System
+
+A centralized retail management solution for single-company, multi-store, and multi-warehouse operations. It integrates desktop and web POS, inventory, procurement, stock auditing, employee management, reporting, role-based access control, and backup and recovery.
 
 Monorepo built with **Turborepo**, **npm workspaces**, **Next.js App Router**, **NestJS**, **Supabase PostgreSQL**, and **Electron**.
 
@@ -11,7 +13,7 @@ Monorepo built with **Turborepo**, **npm workspaces**, **Next.js App Router**, *
 | Stock Audit | `apps/stock-audit` | `3002` | Physical/blind stock counting, variance & manager approvals |
 | Company Admin | `apps/company-admin` | `3003` | Single company profile, stores, counters, employees, RBAC & devices |
 | NestJS API | `apps/api` | `4000` | Single-company REST API + Swagger (`/api/docs`) |
-| Desktop POS | `apps/pos-desktop` | — | Electron Windows POS + SQLite offline outbox + hardware IPC |
+| Desktop POS | `apps/pos-desktop` | N/A | Electron Windows POS + SQLite offline outbox + hardware IPC |
 
 ## Quick Start
 
